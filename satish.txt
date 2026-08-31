@@ -1,0 +1,3 @@
+“We are not replacing individual tools; we are creating the system-of-truth for engineering context.”
+“We reduce change risk by connecting code, ownership, architecture, and dependencies in one intelligent layer.”
+“This enables faster decisions, safer delivery, and more resilient engineering organizations.”

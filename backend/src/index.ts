@@ -1,0 +1,71 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { config } from './config';
+import { logger } from './lib/logger';
+import { neo4jDriver } from './lib/neo4j';
+import { pgPool } from './lib/postgres';
+import { servicesRouter } from './routes/services';
+import { repositoriesRouter } from './routes/repositories';
+import { architectureRouter } from './routes/architecture';
+import { aiRouter } from './routes/ai';
+import { connectorsRouter } from './routes/connectors';
+import { adminRouter } from './routes/admin';
+import { createAuthMiddleware } from './auth';
+
+const app = express();
+const authMiddleware = createAuthMiddleware({ publicPaths: ['/api/v1/health', '/api/v1/admin/demo-token'] });
+
+app.use(helmet());
+app.use(cors({ origin: config.corsOrigins }));
+app.use(express.json({ limit: '10mb' }));
+app.use(rateLimit({ windowMs: 60_000, max: 200 }));
+
+app.get('/api/v1/health', async (_req, res) => {
+  const neo4jOk = await neo4jDriver.verifyConnectivity().then(() => true).catch(() => false);
+  const pgOk = await pgPool.query('SELECT 1').then(() => true).catch(() => false);
+  res.json({
+    status: neo4jOk && pgOk ? 'ok' : 'degraded',
+    neo4j: neo4jOk,
+    postgres: pgOk,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.get('/api/v1/dashboard', async (_req, res) => {
+  const session = neo4jDriver.session();
+  try {
+    const result = await session.run(`
+      MATCH (s:Service) WITH count(s) AS totalServices
+      OPTIONAL MATCH (s:Service)<-[:OWNS]-(o) WHERE o IS NOT NULL
+      WITH totalServices, count(DISTINCT s) AS ownedServices
+      RETURN totalServices, ownedServices
+    `);
+    const row = result.records[0];
+    res.json({
+      totalServices: row?.get('totalServices')?.toNumber() ?? 0,
+      ownedServices: row?.get('ownedServices')?.toNumber() ?? 0,
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+app.use('/api/v1/services', authMiddleware, servicesRouter);
+app.use('/api/v1/repositories', authMiddleware, repositoriesRouter);
+app.use('/api/v1/architecture', authMiddleware, architectureRouter);
+app.use('/api/v1/ai', authMiddleware, aiRouter);
+app.use('/api/v1/connectors', authMiddleware, connectorsRouter);
+app.use('/api/v1/admin', authMiddleware, adminRouter);
+
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  logger.error('Unhandled error', { err });
+  res.status(500).json({ error: 'Internal server error' });
+});
+
+app.listen(config.port, () => {
+  logger.info(`GraphForge AI API running on port ${config.port}`);
+});
+
+export default app;

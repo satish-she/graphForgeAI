@@ -1,0 +1,138 @@
+services:
+  neo4j:
+    image: neo4j:5.20-community
+    container_name: graphforge-neo4j
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: "neo4j/graphforge2026"
+      NEO4J_dbms_memory_heap_max__size: 1G
+      NEO4J_dbms_memory_pagecache_size: 512M
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - graphforge
+
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: graphforge-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: graphforge
+      POSTGRES_USER: graphforge
+      POSTGRES_PASSWORD: graphforge2026
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U graphforge -d graphforge"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - graphforge
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: graphforge-ollama
+    ports:
+      - "11435:11434"
+    # GPU support: run with docker-compose.gpu.yml override
+    # docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - graphforge
+
+  graphforge-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: graphforge-api
+    ports:
+      - "3010:3000"
+    env_file:
+      - .env
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - graphforge
+
+  graphforge-ui:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: graphforge-ui
+    ports:
+      - "8080:80"
+    depends_on:
+      graphforge-api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - graphforge
+
+  connector-workers:
+    build:
+      context: ./connectors
+      dockerfile: Dockerfile
+    container_name: graphforge-connectors
+    env_file:
+      - .env
+    environment:
+      # Override LOCAL_DOCS_PATH to use the mounted volume path inside container
+      LOCAL_DOCS_PATH: /demo-source
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: "${LOCAL_DOCS_PATH}"
+        target: /demo-source
+        read_only: true
+    restart: on-failure
+    networks:
+      - graphforge
+
+volumes:
+  neo4j-data:
+  neo4j-logs:
+  postgres-data:
+  ollama-data:
+
+networks:
+  graphforge:
+    driver: bridge

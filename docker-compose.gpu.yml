@@ -1,0 +1,17 @@
+# GPU override — use only when NVIDIA GPU + drivers are available.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#
+# Without this file, Ollama runs in CPU-only mode (slower inference).
+# Switch to mistral:7b-q4 in .env for faster CPU inference:
+#   OLLAMA_MODEL=mistral:7b-q4
+
+services:
+  ollama:
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

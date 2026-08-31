@@ -4,6 +4,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import CytoscapeComponent from 'react-cytoscapejs';
 import { getServices, getServiceDeps } from '../lib/api';
 
+function normalizeServiceId(value: unknown): string {
+  if (value == null) return '';
+  if (typeof value === 'string' || typeof value === 'number') return String(value);
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  const serialized = JSON.stringify(value);
+  return serialized && serialized !== '{}' && serialized !== '[]' ? serialized : '';
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const stylesheet: any[] = [
   { selector: 'node[type="Service"]',    style: { 'background-color': '#3B82F6', shape: 'roundrectangle', label: 'data(label)', color: '#fff', 'font-size': 10, 'text-valign': 'center', 'text-halign': 'center', 'cursor': 'pointer' } },
@@ -43,20 +51,23 @@ export default function GraphExplorer() {
   const services: Record<string, unknown>[] = servicesData?.data ?? [];
 
   const { data: graphElements } = useQuery({
-    queryKey: ['graph-edges', services.map((s) => s.id).join(',')],
+    queryKey: ['graph-edges', services.map((s) => normalizeServiceId(s.id)).join(',')],
     queryFn: async () => {
-      const nodes = services.map((s) => ({
-        data: {
-          id: String(s.id ?? ''),
-          label: String(s.name ?? s.id ?? ''),
-          type: 'Service',
-          serviceId: String(s.id ?? ''),
-        },
-        classes: highlightId && String(s.id) === highlightId ? 'highlighted' : '',
-      })).filter((el) => el.data.id);
+      const nodes = services.map((s) => {
+        const serviceId = normalizeServiceId(s.id);
+        return {
+          data: {
+            id: serviceId,
+            label: String(s.name ?? serviceId),
+            type: 'Service',
+            serviceId,
+          },
+          classes: highlightId && serviceId === highlightId ? 'highlighted' : '',
+        };
+      }).filter((el) => el.data.id);
 
       const depResults = await Promise.allSettled(
-        services.map((s) => getServiceDeps(String(s.id ?? '')))
+        services.map((s) => getServiceDeps(normalizeServiceId(s.id)))
       );
 
       const edges: { data: { id: string; source: string; target: string; criticality: string } }[] = [];
@@ -64,11 +75,11 @@ export default function GraphExplorer() {
 
       depResults.forEach((result, i) => {
         if (result.status !== 'fulfilled') return;
-        const srcId = String(services[i].id ?? '');
+        const srcId = normalizeServiceId(services[i]?.id);
         const downstream: any[] = result.value?.downstream ?? [];
         for (const dep of downstream) {
           if (!dep?.id && !dep?.name) continue;
-          const targetId = String(dep.id ?? dep.name ?? '');
+          const targetId = normalizeServiceId(dep.id ?? dep.name ?? '');
           const edgeId = `${srcId}->${targetId}`;
           if (seenEdges.has(edgeId)) continue;
           seenEdges.add(edgeId);
@@ -83,10 +94,13 @@ export default function GraphExplorer() {
     enabled: services.length > 0,
   });
 
-  const elements = graphElements ?? services.map((s) => ({
-    data: { id: String(s.id ?? ''), label: String(s.name ?? s.id ?? ''), type: 'Service', serviceId: String(s.id ?? '') },
-    classes: highlightId && String(s.id) === highlightId ? 'highlighted' : '',
-  })).filter((el) => el.data.id);
+  const elements = graphElements ?? services.map((s) => {
+    const serviceId = normalizeServiceId(s.id);
+    return {
+      data: { id: serviceId, label: String(s.name ?? serviceId), type: 'Service', serviceId },
+      classes: highlightId && serviceId === highlightId ? 'highlighted' : '',
+    };
+  }).filter((el) => el.data.id);
 
   // F17: tap handler — navigate to ServiceDetail on node click
   const handleCyInit = useCallback((cy: any) => {
@@ -144,6 +158,7 @@ export default function GraphExplorer() {
             </span>
           )}
           <button
+            type="button"
             onClick={() => cyRef.current?.fit(undefined, 40)}
             className="text-xs px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white rounded border border-gray-700 transition-colors"
             title="Reset zoom to fit all nodes"
@@ -160,7 +175,7 @@ export default function GraphExplorer() {
           className="w-56 bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
         />
         {nodeSearch && (
-          <button onClick={() => setNodeSearch('')} className="text-xs text-gray-500 hover:text-gray-300">
+          <button type="button" onClick={() => setNodeSearch('')} className="text-xs text-gray-500 hover:text-gray-300">
             ✕ Clear
           </button>
         )}

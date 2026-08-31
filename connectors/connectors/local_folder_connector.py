@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Iterator
 
@@ -35,17 +36,33 @@ class LocalFolderConnector:
         if sub_dirs:
             for project_dir in sub_dirs:
                 logger.info("Ingesting project: %s", project_dir.name)
-                yield from self._ingest_project(project_dir)
+                yield from self._ingest_project(project_dir, mode=mode)
         else:
             logger.info("Ingesting root as single project: %s", self.root.name)
-            yield from self._ingest_project(self.root)
+            yield from self._ingest_project(self.root, mode=mode)
 
-    def _ingest_project(self, project: Path) -> Iterator[NormalizedEntity]:
+    def _iter_candidate_files(self, project: Path, mode: str = "full") -> list[Path]:
+        now = time.time()
+        cutoff = now - (7 * 24 * 60 * 60)
+        files: list[Path] = []
+        for path in project.rglob("*"):
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                continue
+            if any(skip in path.parts for skip in SKIP_DIRS):
+                continue
+            if mode == "incremental" and path.stat().st_mtime < cutoff:
+                continue
+            files.append(path)
+        return files
+
+    def _ingest_project(self, project: Path, mode: str = "full") -> Iterator[NormalizedEntity]:
         yield from self._parse_manifests(project)
         yield from self._parse_openapi(project)
         yield from self._parse_readme(project)
         yield from self._parse_codeowners(project)
-        yield from self._walk_documents(project)
+        yield from self._walk_documents(project, mode=mode)
 
     def _parse_manifests(self, project: Path) -> Iterator[NormalizedEntity]:
         for mf in MANIFEST_FILES:
@@ -134,12 +151,8 @@ class LocalFolderConnector:
             except OSError as e:
                 logger.warning("Could not read CODEOWNERS for %s: %s", project.name, e)
 
-    def _walk_documents(self, project: Path) -> Iterator[NormalizedEntity]:
-        for path in project.rglob("*"):
-            if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-                continue
-            if any(skip in path.parts for skip in SKIP_DIRS):
-                continue
+    def _walk_documents(self, project: Path, mode: str = "full") -> Iterator[NormalizedEntity]:
+        for path in self._iter_candidate_files(project, mode=mode):
             try:
                 content = self._extract_text(path)
                 if content and content.strip():

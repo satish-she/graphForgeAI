@@ -5,7 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { config } from './config';
 import { logger } from './lib/logger';
 import { neo4jDriver } from './lib/neo4j';
-import { pgPool } from './lib/postgres';
+import { pgPool, query } from './lib/postgres';
 import { servicesRouter } from './routes/services';
 import { repositoriesRouter } from './routes/repositories';
 import { architectureRouter } from './routes/architecture';
@@ -16,6 +16,32 @@ import { createAuthMiddleware } from './auth';
 
 const app = express();
 const authMiddleware = createAuthMiddleware({ publicPaths: ['/api/v1/health', '/api/v1/admin/demo-token'] });
+
+async function ensureDemoUsers() {
+  try {
+    const rows = await query<{ count: number }>(`SELECT COUNT(*)::int AS count FROM users`);
+    const count = Number(rows[0]?.count ?? 0);
+    if (count > 0) {
+      return;
+    }
+
+    const demoUsers = [
+      { email: 'admin@graphforge.demo', display_name: 'Admin User', role: 'admin' },
+      { email: 'engineer@graphforge.demo', display_name: 'Engineer User', role: 'engineer' },
+    ];
+
+    for (const user of demoUsers) {
+      await query(
+        `INSERT INTO users (email, display_name, role) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING`,
+        [user.email, user.display_name, user.role]
+      );
+    }
+
+    logger.info('Seeded demo users for local_jwt auth mode');
+  } catch (error) {
+    logger.warn('Unable to seed demo users', { error });
+  }
+}
 
 app.use(helmet());
 app.use(cors({ origin: config.corsOrigins }));
@@ -64,7 +90,8 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'Internal server error' });
 });
 
-app.listen(config.port, () => {
+app.listen(config.port, async () => {
+  await ensureDemoUsers();
   logger.info(`GraphForge AI API running on port ${config.port}`);
 });
 

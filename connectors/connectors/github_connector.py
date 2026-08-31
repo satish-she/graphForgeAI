@@ -18,12 +18,24 @@ MAX_PRS_PER_REPO = int(os.getenv("GITHUB_MAX_PRS", "50"))
 
 
 class GitHubConnector:
-    def __init__(self, token: str, org_name: str) -> None:
-        self.client = Github(token)
-        self.org = self.client.get_organization(org_name)
+    def __init__(self, token: str | None, org_name: str) -> None:
+        self.client = Github(token or None)
+        self.owner_name = org_name
+        self.owner = self._resolve_owner(org_name)
+
+    def _resolve_owner(self, owner_name: str):
+        try:
+            return self.client.get_organization(owner_name)
+        except GithubException as e:
+            if e.status == 404:
+                try:
+                    return self.client.get_user(owner_name)
+                except GithubException:
+                    raise
+            raise
 
     def sync(self, mode: str = "incremental") -> Iterator[NormalizedEntity]:
-        for repo in self.org.get_repos():
+        for repo in self.owner.get_repos():
             try:
                 yield self._transform_repo(repo)
                 yield from self._sync_contributors(repo)

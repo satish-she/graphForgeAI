@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { getArchitectureRisks } from '../lib/api';
 
-function GraphLink({ id }: { id: string }) {
+function GraphLink({ id }: Readonly<{ id: string }>) {
   return (
     <Link
       to={`/graph?highlight=${encodeURIComponent(id)}`}
@@ -14,7 +14,7 @@ function GraphLink({ id }: { id: string }) {
   );
 }
 
-function AskAIButton({ query }: { query: string }) {
+function AskAIButton({ query }: Readonly<{ query: string }>) {
   const navigate = useNavigate();
   function go() {
     sessionStorage.setItem('graphforge-ai-prefill', query);
@@ -22,6 +22,7 @@ function AskAIButton({ query }: { query: string }) {
   }
   return (
     <button
+      type="button"
       onClick={go}
       className="text-xs text-purple-400 hover:text-purple-300 transition-colors ml-1"
       title="Ask AI about this"
@@ -37,11 +38,11 @@ export default function Architecture() {
   if (isLoading) return (
     <div className="p-8 space-y-6">
       <h2 className="text-2xl font-semibold">Architecture Intelligence</h2>
-      {[...Array(3)].map((_, i) => (
-        <div key={i} className="bg-gray-900 rounded-lg border border-gray-800 p-5 animate-pulse">
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={`architecture-skeleton-${i}`} className="bg-gray-900 rounded-lg border border-gray-800 p-5 animate-pulse">
           <div className="h-4 bg-gray-800 rounded w-48 mb-4" />
           <div className="space-y-2">
-            {[...Array(3)].map((__, j) => <div key={j} className="h-3 bg-gray-800 rounded w-full" />)}
+            {Array.from({ length: 3 }, (_, j) => <div key={`architecture-line-${i}-${j}`} className="h-3 bg-gray-800 rounded w-full" />)}
           </div>
         </div>
       ))}
@@ -62,8 +63,8 @@ export default function Architecture() {
       <h2 className="text-2xl font-semibold">Architecture Intelligence</h2>
 
       <Section title={`Circular Dependencies (${data?.circularDependencies?.length ?? 0})`} danger>
-        {(data?.circularDependencies ?? []).map((c: any, i: number) => (
-          <div key={i} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
+        {(data?.circularDependencies ?? []).map((c: any) => (
+          <div key={c.cycle?.join('->') ?? Math.random().toString(36).slice(2)} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
             <span className="text-sm text-red-300 font-mono">{c.cycle?.join(' → ')}</span>
             <AskAIButton query={`Why does this circular dependency exist: ${c.cycle?.join(' → ')}? How should it be resolved?`} />
           </div>
@@ -72,8 +73,8 @@ export default function Architecture() {
       </Section>
 
       <Section title={`Orphan Services (${data?.orphanServices?.length ?? 0})`}>
-        {(data?.orphanServices ?? []).map((s: any, i: number) => (
-          <div key={i} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
+        {(data?.orphanServices ?? []).map((s: any) => (
+          <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
             <div className="flex items-center">
               <Link
                 to={`/services/${encodeURIComponent(s.id ?? s.name)}`}
@@ -91,8 +92,8 @@ export default function Architecture() {
       </Section>
 
       <Section title={`Unowned Services (${data?.unownedServices?.length ?? 0})`} danger>
-        {(data?.unownedServices ?? []).map((s: any, i: number) => (
-          <div key={i} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
+        {(data?.unownedServices ?? []).map((s: any) => (
+          <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
             <div className="flex items-center">
               <Link
                 to={`/services/${encodeURIComponent(s.id ?? s.name)}`}
@@ -112,7 +113,7 @@ export default function Architecture() {
   );
 }
 
-function Section({ title, children, danger }: { title: string; children: React.ReactNode; danger?: boolean }) {
+function Section({ title, children, danger }: Readonly<{ title: string; children: React.ReactNode; danger?: boolean }>) {
   return (
     <div className={`bg-gray-900 rounded-lg border p-5 ${danger ? 'border-red-900' : 'border-gray-800'}`}>
       <h3 className={`text-base font-medium mb-3 ${danger ? 'text-red-400' : 'text-gray-300'}`}>{title}</h3>

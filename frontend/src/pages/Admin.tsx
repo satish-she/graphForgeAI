@@ -158,11 +158,11 @@ function AddConnectorForm({ onAdded }: { onAdded: () => void }) {
     e.preventDefault();
     if (!name.trim()) { setError('Name is required.'); return; }
     if (type === 'local_folder' && !path.trim()) { setError('Folder path is required.'); return; }
-    if (type === 'github' && (!org.trim() || !token.trim())) { setError('GitHub org and token are required.'); return; }
+    if (type === 'github' && !org.trim()) { setError('GitHub org or user is required.'); return; }
     setSaving(true);
     setError('');
     try {
-      const config: Record<string, string> = type === 'local_folder' ? { path } : { org, token };
+      const config: Record<string, string> = type === 'local_folder' ? { path } : { org, ...(token.trim() ? { token } : {}) };
       await createConnector({ name, type, config });
       setName(''); setPath(''); setOrg(''); setToken('');
       onAdded();
@@ -203,13 +203,13 @@ function AddConnectorForm({ onAdded }: { onAdded: () => void }) {
             <input
               value={org}
               onChange={(e) => setOrg(e.target.value)}
-              placeholder="GitHub org name"
+              placeholder="GitHub org or user name (for example: sshewale)"
               className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
             <input
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="GitHub token"
+              placeholder="GitHub token (optional for public repos)"
               type="password"
               className="col-span-2 bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
@@ -217,6 +217,7 @@ function AddConnectorForm({ onAdded }: { onAdded: () => void }) {
         )}
       </div>
       {error && <p className="text-red-400 text-xs">{error}</p>}
+      <p className="text-xs text-gray-400">Public GitHub orgs/users work without a token; private repos still need a PAT.</p>
       <button
         type="submit"
         disabled={saving}

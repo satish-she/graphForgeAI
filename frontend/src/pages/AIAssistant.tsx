@@ -46,22 +46,19 @@ function ThinkingIndicator() {
 }
 
 // Renders AI response text with basic markdown-like formatting
-function FormattedResponse({ text }: { text: string }) {
+function FormattedResponse({ text }: Readonly<{ text: string }>) {
   const lines = text.split('\n');
   const elements: React.ReactNode[] = [];
   let i = 0;
 
   function renderInline(raw: string): React.ReactNode {
-    // Bold: **text** or __text__
     const parts = raw.split(/(\*\*[^*]+\*\*|__[^_]+__)/g);
     return parts.map((part, idx) => {
-      if ((part.startsWith('**') && part.endsWith('**')) ||
-          (part.startsWith('__') && part.endsWith('__'))) {
-        return <strong key={idx} className="font-semibold text-white">{part.slice(2, -2)}</strong>;
+      if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
+        return <strong key={`bold-${idx}`} className="font-semibold text-white">{part.slice(2, -2)}</strong>;
       }
-      // Inline code: `code`
       if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-        return <code key={idx} className="bg-gray-700 text-blue-300 px-1 py-0.5 rounded text-xs font-mono">{part.slice(1, -1)}</code>;
+        return <code key={`code-${idx}`} className="bg-gray-700 text-blue-300 px-1 py-0.5 rounded text-xs font-mono">{part.slice(1, -1)}</code>;
       }
       return part;
     });
@@ -71,20 +68,21 @@ function FormattedResponse({ text }: { text: string }) {
     const line = lines[i];
     const trimmed = line.trim();
 
-    // Skip empty lines (add spacing via margin on surrounding elements)
     if (trimmed === '') {
       i++;
       continue;
     }
 
-    // Heading: ### or ## or #
-    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)/);
+    const headingMatch = /^(#{1,3})\s+(.+)/.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;
-      const cls = level === 1 ? 'text-base font-bold text-white mt-3 mb-1'
-                : level === 2 ? 'text-sm font-bold text-gray-100 mt-2 mb-1'
-                : 'text-sm font-semibold text-gray-200 mt-2 mb-0.5';
-      elements.push(<p key={i} className={cls}>{renderInline(headingMatch[2])}</p>);
+      let cls = 'text-sm font-semibold text-gray-200 mt-2 mb-0.5';
+      if (level === 1) {
+        cls = 'text-base font-bold text-white mt-3 mb-1';
+      } else if (level === 2) {
+        cls = 'text-sm font-bold text-gray-100 mt-2 mb-1';
+      }
+      elements.push(<p key={`heading-${i}`} className={cls}>{renderInline(headingMatch[2])}</p>);
       i++;
       continue;
     }
@@ -243,6 +241,7 @@ export default function AIAssistant() {
         </div>
         {messages.length > 0 && (
           <button
+            type="button"
             onClick={clearHistory}
             className="text-xs text-gray-500 hover:text-gray-300 transition-colors px-2 py-1 rounded hover:bg-gray-800"
           >
@@ -270,6 +269,7 @@ export default function AIAssistant() {
             <div className="flex flex-wrap gap-2">
               {SAMPLE_QUESTIONS.map((q) => (
                 <button
+                  type="button"
                   key={q}
                   onClick={() => ask(q)}
                   className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white rounded-full border border-gray-700 transition-colors"
@@ -283,7 +283,7 @@ export default function AIAssistant() {
         )}
 
         {messages.map((msg, i) => (
-          <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div key={`${msg.role}-${msg.content.slice(0, 24)}-${i}`} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {msg.role === 'assistant' && (
               <div className="w-7 h-7 rounded-full bg-blue-600/20 border border-blue-600/40 flex items-center justify-center shrink-0 mt-0.5">
                 <svg width="14" height="14" viewBox="0 0 32 32" fill="none">
@@ -316,10 +316,11 @@ export default function AIAssistant() {
                       const href = c.type === 'Service'
                         ? `/services/${encodeURIComponent(c.id ?? c.label)}`
                         : null;
+                      const citationKey = `${c.label ?? 'citation'}-${ci}`;
                       return href ? (
-                        <CitationLink key={ci} href={href} label={c.label} />
+                        <CitationLink key={citationKey} href={href} label={c.label} />
                       ) : (
-                        <span key={ci} className="inline-flex items-center text-xs bg-gray-700 px-2.5 py-1 rounded-full text-gray-300">
+                        <span key={citationKey} className="inline-flex items-center text-xs bg-gray-700 px-2.5 py-1 rounded-full text-gray-300">
                           {c.label}
                         </span>
                       );
@@ -365,7 +366,7 @@ export default function AIAssistant() {
   );
 }
 
-function CitationLink({ href, label }: { href: string; label: string }) {
+function CitationLink({ href, label }: Readonly<{ href: string; label: string }>) {
   return (
     <Link
       to={href}
@@ -376,11 +377,22 @@ function CitationLink({ href, label }: { href: string; label: string }) {
   );
 }
 
-function ConfidenceBadge({ confidence }: { confidence: number }) {
+function ConfidenceBadge({ confidence }: Readonly<{ confidence: number }>) {
   const pct = Math.round(confidence * 100);
-  const color = pct >= 70 ? 'text-green-400' : pct >= 40 ? 'text-yellow-400' : 'text-red-400';
-  const bg   = pct >= 70 ? 'bg-green-900/30' : pct >= 40 ? 'bg-yellow-900/30' : 'bg-red-900/30';
-  const label = pct >= 70 ? 'High confidence' : pct >= 40 ? 'Partial context' : 'Low confidence';
+  let color = 'text-red-400';
+  let bg = 'bg-red-900/30';
+  let label = 'Low confidence';
+
+  if (pct >= 70) {
+    color = 'text-green-400';
+    bg = 'bg-green-900/30';
+    label = 'High confidence';
+  } else if (pct >= 40) {
+    color = 'text-yellow-400';
+    bg = 'bg-yellow-900/30';
+    label = 'Partial context';
+  }
+
   return (
     <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${color} ${bg}`}>
       {label} · {pct}%

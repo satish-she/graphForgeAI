@@ -24,9 +24,24 @@ connectorsRouter.post('/', async (req, res, next) => {
 
 connectorsRouter.post('/:id/sync', async (req, res, next) => {
   try {
+    const connectorId = req.params.id;
+    const mode = req.body.mode ?? 'incremental';
+
+    const activeJobs = await query(
+      `SELECT * FROM sync_jobs
+       WHERE connector_id = $1 AND status IN ('pending', 'running')
+       ORDER BY started_at DESC NULLS LAST, completed_at DESC NULLS LAST
+       LIMIT 1`,
+      [connectorId]
+    );
+
+    if (activeJobs.length > 0) {
+      return res.status(202).json(activeJobs[0]);
+    }
+
     const rows = await query(
       `INSERT INTO sync_jobs (connector_id, status, mode) VALUES ($1, 'pending', $2) RETURNING *`,
-      [req.params.id, req.body.mode ?? 'incremental']
+      [connectorId, mode]
     );
     res.status(202).json(rows[0]);
   } catch (err) { next(err); }

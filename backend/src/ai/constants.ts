@@ -1,5 +1,7 @@
 /** Shared constants for the GraphForge AI backend layer. */
 
+export const LOW_CONFIDENCE_FALLBACK = 'not enough evidence: please ask about a specific service, or trigger a sync to refresh the graph.';
+
 // ---------------------------------------------------------------------------
 // AI request parameters
 // ---------------------------------------------------------------------------

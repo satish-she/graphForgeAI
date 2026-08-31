@@ -10,6 +10,7 @@ import {
   EMBEDDING_TIMEOUT_MS,
   MAX_EMBEDDING_TEXT_CHARS,
   CONFIDENCE,
+  LOW_CONFIDENCE_FALLBACK,
 } from '../constants';
 
 const responseSchema = z.object({
@@ -68,7 +69,7 @@ export class AzureOpenAIProvider implements IAIProvider {
         const parsed = responseSchema.parse(JSON.parse(jsonMatch[0]));
         const normalizedCitations = parsed.citations.filter((citation) => citation.id && citation.label);
         const groundedConfidence = Math.max(parsed.confidence, parsed.citations.length > 0 ? 0.6 : CONFIDENCE.NO_DATA);
-        const lowConfidenceMessage = groundedConfidence < 0.6 ? 'I do not have enough evidence to answer this confidently. Please ask about a specific service, or trigger a sync to refresh the graph.' : null;
+        const lowConfidenceMessage = groundedConfidence < 0.6 ? LOW_CONFIDENCE_FALLBACK : null;
 
         return {
           answer: parsed.answer,
@@ -104,7 +105,7 @@ export class AzureOpenAIProvider implements IAIProvider {
       answer: message,
       citations: [],
       confidence: CONFIDENCE.LOW,
-      low_confidence_message: 'I do not have enough evidence to answer this confidently. Please ask about a specific service, or trigger a sync to refresh the graph.',
+      low_confidence_message: LOW_CONFIDENCE_FALLBACK,
       provider: this.name,
       model: this.model,
       graph_context_nodes: context.graphNodes.length,

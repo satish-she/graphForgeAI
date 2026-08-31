@@ -8,6 +8,7 @@ import {
   CHAT_TIMEOUT_MS,
   EMBEDDING_TIMEOUT_MS,
   CONFIDENCE,
+  LOW_CONFIDENCE_FALLBACK,
 } from '../constants';
 
 const responseSchema = z.object({
@@ -97,7 +98,7 @@ export class OllamaProvider implements IAIProvider {
         answer: `I don't have enough information in the knowledge graph to answer that. Try asking about a specific service by name (e.g. "qcmanage", "modern-ui", "PrintMatchApi"). You can also trigger a full resync from the Admin page to index more data.`,
         citations: [],
         confidence: CONFIDENCE.NO_DATA,
-        low_confidence_message: 'I do not have enough evidence to answer this confidently. Please ask about a specific service, or trigger a sync to refresh the graph.',
+        low_confidence_message: LOW_CONFIDENCE_FALLBACK,
       };
     }
 
@@ -312,7 +313,7 @@ export class OllamaProvider implements IAIProvider {
         answer: `No matching services found in the knowledge graph. Try asking about a specific service by name, or trigger a resync from the Admin page.`,
         citations: [],
         confidence: CONFIDENCE.LOW,
-        low_confidence_message: 'I do not have enough evidence to answer this confidently.',
+        low_confidence_message: LOW_CONFIDENCE_FALLBACK,
       };
     }
 

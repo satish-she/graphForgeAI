@@ -3,7 +3,7 @@ import time
 import unittest
 from pathlib import Path
 
-from connectors.connectors.local_folder_connector import LocalFolderConnector
+from connectors.local_folder_connector import LocalFolderConnector
 
 
 class LocalFolderConnectorIncrementalSyncTests(unittest.TestCase):

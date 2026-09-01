@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from graph.constants import CONNECTOR_TYPE_LOCAL, CONNECTOR_TYPE_GITHUB, DEFAULT_SYNC_INTERVAL_MINUTES  # noqa: E402
+from connectors.github_connector import parse_github_repo_url
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s — %(message)s"
 
@@ -105,18 +106,29 @@ def build_connector(row: dict):
 
     if connector_type == CONNECTOR_TYPE_GITHUB:
         token = cfg.get("token") or os.getenv("GITHUB_TOKEN", "")
-        org = cfg.get("org") or os.getenv("GITHUB_ORG", "")
-        if not org:
+        raw_target = cfg.get("repo_url") or cfg.get("org") or os.getenv("GITHUB_ORG", "")
+        if not raw_target:
             logger.warning("GitHub connector missing org, skipping")
             return None
-        logger.info("GitHub connector → org: %s", org)
+
         try:
-            return GitHubConnector(token=token or None, org_name=org)
+            owner_name, repo_name = parse_github_repo_url(raw_target)
+        except ValueError:
+            logger.warning("GitHub connector invalid target %s, skipping", raw_target)
+            return None
+
+        if cfg.get("scope") == "single" and not repo_name:
+            logger.warning("Single-repo GitHub connector requires a full repo URL or repo name; skipping")
+            return None
+
+        logger.info("GitHub connector → owner: %s repo: %s", owner_name, repo_name or "all repos")
+        try:
+            return GitHubConnector(token=token or None, org_name=owner_name, repo_name=repo_name)
         except GithubException as e:
-            logger.warning("GitHub connector invalid for org %s: %s", org, e)
+            logger.warning("GitHub connector invalid for target %s: %s", raw_target, e)
             return None
         except Exception as e:
-            logger.warning("GitHub connector initialization failed for org %s: %s", org, e)
+            logger.warning("GitHub connector initialization failed for target %s: %s", raw_target, e)
             return None
 
     logger.warning("Unknown connector type: %s — skipping", connector_type)

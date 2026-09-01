@@ -662,24 +662,40 @@ class GraphWriter:
 
     def _write_manifest(self, d: dict) -> None:
         project = d.get("project", "unknown")
+        repo_id = d.get("repo_id")
         name = d.get("name", project)
-        svc_id = f"local:{project}:service"
+        source = d.get("source", "manifest")
+        svc_id = f"{repo_id}:service" if repo_id else f"local:{project}:service"
+        domain = project.split('/', 1)[0] if isinstance(project, str) and '/' in project else project
 
         with self.driver.session() as s:
             s.run(
                 """
                 MERGE (svc:Service {id: $id})
                 SET svc.name = $name,
-                    svc.domain = $project,
+                    svc.domain = $domain,
                     svc.service_type = 'service',
-                    svc.is_dependency = false
+                    svc.is_dependency = false,
+                    svc.source = coalesce(svc.source, $source),
+                    svc.visibility = coalesce(svc.visibility, 'public')
                 """,
                 id=svc_id,
                 name=name,
-                project=project,
+                domain=domain,
+                source=source,
             )
+            if repo_id:
+                s.run(
+                    """
+                    MATCH (svc:Service {id: $svc_id})
+                    MATCH (repo:Repository {id: $repo_id})
+                    MERGE (svc)-[:MAPS_TO_REPOSITORY]->(repo)
+                    """,
+                    svc_id=svc_id,
+                    repo_id=repo_id,
+                )
             for dep_name in d.get("dependencies", []):
-                dep_id = f"local:{dep_name}:service"
+                dep_id = f"dependency:{dep_name}"
                 s.run(
                     """
                     MERGE (src:Service {id: $src_id})
@@ -688,13 +704,15 @@ class GraphWriter:
                         dep.service_type = 'dependency',
                         dep.is_dependency = true,
                         dep.category = 'package',
-                        dep.source = 'package.json'
+                        dep.source = $source,
+                        dep.domain = 'package'
                     MERGE (src)-[r:DEPENDS_ON]->(dep)
-                    SET r.criticality = $criticality, r.source = 'package.json'
+                    SET r.criticality = $criticality, r.source = $source
                     """,
                     src_id=svc_id,
                     dep_id=dep_id,
                     dep_name=dep_name,
+                    source=source,
                     criticality=DEFAULT_DEPENDENCY_CRITICALITY,
                 )
 

@@ -24,6 +24,7 @@ export default function ConnectorsAdmin() {
   const [type, setType] = useState<'local_folder' | 'github'>('github');
   const [path, setPath] = useState('');
   const [org, setOrg] = useState('');
+  const [syncAllRepos, setSyncAllRepos] = useState(true);
   const [token, setToken] = useState('');
 
   const visibleConnectors = connectors.filter((c: any) => activeTab === 'all' || c.type === activeTab);
@@ -61,14 +62,18 @@ export default function ConnectorsAdmin() {
       return;
     }
     if (type === 'github' && !org.trim()) {
-      setError('GitHub org or user is required.');
+      setError(syncAllRepos ? 'GitHub org or user is required.' : 'GitHub repo URL is required.');
       return;
     }
 
     setSubmitting(true);
     try {
       const config: Record<string, string> = type === 'github'
-        ? { org, ...(token.trim() ? { token } : {}) }
+        ? {
+            ...(syncAllRepos ? { org } : { repo_url: org.trim(), org: org.trim() }),
+            scope: syncAllRepos ? 'all' : 'single',
+            ...(token.trim() ? { token } : {}),
+          }
         : { path };
       const item = await createConnector({ name: name.trim(), type, config });
       setName('');
@@ -165,21 +170,37 @@ export default function ConnectorsAdmin() {
               className="w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder:text-gray-500"
             />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              <input
-                value={org}
-                onChange={(e) => setOrg(e.target.value)}
-                placeholder="GitHub org or user"
-                className="rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder:text-gray-500"
-              />
-              <input
-                type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="GitHub token (optional for public repos)"
-                className="rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder:text-gray-500"
-              />
-            </div>
+            <>
+              <div className="flex items-center gap-3 rounded-xl border border-gray-700 bg-gray-950 px-3 py-2">
+                <input
+                  id="github-sync-scope"
+                  type="checkbox"
+                  checked={!syncAllRepos}
+                  onChange={(e) => setSyncAllRepos(!e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-600 bg-gray-900 text-blue-600 focus:ring-blue-500"
+                />
+                <label htmlFor="github-sync-scope" className="flex flex-col text-sm text-gray-200">
+                  <span className="font-medium">Sync only one repo URL</span>
+                  <span className="text-xs text-gray-500">Leave unchecked to sync all repos for the selected GitHub owner or user.</span>
+                </label>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <input
+                  value={org}
+                  onChange={(e) => setOrg(e.target.value)}
+                  placeholder={syncAllRepos ? 'GitHub org/user' : 'Full repo URL (https://github.com/owner/repo)'}
+                  className="rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder:text-gray-500"
+                />
+                <input
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="GitHub token (optional for public repos)"
+                  className="rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder:text-gray-500"
+                />
+              </div>
+            </>
           )}
 
           <div className="flex items-center gap-3">

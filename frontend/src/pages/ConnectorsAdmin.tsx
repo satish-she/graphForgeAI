@@ -130,7 +130,7 @@ export default function ConnectorsAdmin() {
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
-          className="rounded-xl border border-blue-700 bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-500 transition-colors"
+          className="rounded-xl border border-blue-700 bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-500 transition-all active:scale-95"
         >
           {showForm ? 'Cancel' : '+ Add connector'}
         </button>
@@ -204,7 +204,7 @@ export default function ConnectorsAdmin() {
           )}
 
           <div className="flex items-center gap-3">
-            <button type="submit" disabled={submitting} className="rounded-xl bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-500 disabled:opacity-50">
+            <button type="submit" disabled={submitting} className="rounded-xl bg-blue-600 px-4 py-2 text-sm text-white transition-all hover:bg-blue-500 active:scale-95 disabled:opacity-50 disabled:active:scale-100">
               {submitting ? 'Adding...' : 'Save connector'}
             </button>
             <span className="text-xs text-gray-500">No duplicate names are allowed for active connectors.</span>
@@ -218,8 +218,8 @@ export default function ConnectorsAdmin() {
             key={tab}
             type="button"
             onClick={() => setActiveTab(tab as 'all' | 'github' | 'local_folder')}
-            className={`rounded-full border px-3 py-1.5 text-xs uppercase tracking-[0.12em] ${
-              activeTab === tab ? 'border-blue-600 bg-blue-900/30 text-blue-200' : 'border-gray-700 bg-gray-900 text-gray-400'
+            className={`rounded-full border px-3 py-1.5 text-xs uppercase tracking-[0.12em] transition-colors ${
+              activeTab === tab ? 'border-blue-600 bg-blue-900/30 text-blue-200' : 'border-gray-700 bg-gray-900 text-gray-400 hover:border-gray-600 hover:text-gray-200'
             }`}
           >
             {tab === 'all' ? 'All' : tab === 'github' ? 'GitHub' : 'Local folder'}
@@ -235,7 +235,7 @@ export default function ConnectorsAdmin() {
             <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 text-sm text-gray-500">No connectors match this filter.</div>
           ) : (
             visibleConnectors.map((c: any) => (
-              <div key={c.id} className={`rounded-2xl border p-4 ${c.enabled ? 'border-green-800/60 bg-slate-900' : 'border-gray-800 bg-gray-900/70 opacity-75'}`}>
+              <div key={c.id} className={`hover-card rounded-2xl border p-4 ${c.enabled ? 'border-green-800/60 bg-slate-900' : 'border-gray-800 bg-gray-900/70 opacity-75'}`}>
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div>
                     <div className="flex items-center gap-2">
@@ -264,21 +264,21 @@ export default function ConnectorsAdmin() {
                       type="button"
                       onClick={() => handleSync(c)}
                       disabled={!c.enabled}
-                      className="rounded-lg border border-blue-700 bg-blue-900/30 px-3 py-1.5 text-xs font-medium text-blue-200 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-lg border border-blue-700 bg-blue-900/30 px-3 py-1.5 text-xs font-medium text-blue-200 transition-all hover:bg-blue-900/60 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
                     >
                       Sync now
                     </button>
                     <button
                       type="button"
                       onClick={() => handleToggle(c, !c.enabled)}
-                      className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200"
+                      className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200 transition-all hover:bg-gray-700 active:scale-95"
                     >
                       {c.enabled ? 'Disable' : 'Enable'}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRemove(c)}
-                      className="rounded-lg border border-red-700 bg-red-900/30 px-3 py-1.5 text-xs text-red-200"
+                      className="rounded-lg border border-red-700 bg-red-900/30 px-3 py-1.5 text-xs text-red-200 transition-all hover:bg-red-900/60 active:scale-95"
                     >
                       Remove
                     </button>

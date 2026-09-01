@@ -16,11 +16,19 @@ export function buildSystemPrompt(context: RAGContext, draftAnswer?: string): st
     .join('\n');
 
   const draftSection = draftAnswer
-    ? `\nDRAFT ANSWER (improve if possible, keep factual):\n${draftAnswer}`
+    ? `\nDRAFT ANSWER (already correctly formatted — preserve its "### Service" headings and "**Label:** value" lines exactly; you may only refine wording inside the values, never flatten it into prose):\n${draftAnswer}`
     : '';
 
   return `You are GraphForge AI, an Engineering Intelligence Assistant.
 Answer the user's question precisely using ONLY the graph data below. Do not invent data.
+
+FORMATTING RULES for any answer describing one or more services:
+- Start each service with a Markdown H3 heading on its own line: "### <Service Name>"
+- Follow it with each relevant fact as its own bold-labeled line, e.g. "**Health:** 82/100", "**Owned by:** Jane Doe", "**Depends on:** api-gateway, auth-service"
+- One label per line — never combine multiple labels into one sentence
+- Separate different services with a blank line
+- Do not restate the same facts as flowing prose
+
 Reply ONLY with JSON: { "answer": "...", "citations": [], "confidence": 0.0-1.0, "low_confidence_message": null }
 
 GRAPH DATA:

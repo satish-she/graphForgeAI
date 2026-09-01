@@ -67,7 +67,7 @@ export default function Architecture() {
 
       <Section title={`Circular Dependencies (${data?.circularDependencies?.length ?? 0})`} danger>
         {(data?.circularDependencies ?? []).map((c: any) => (
-          <div key={c.cycle?.join('->') ?? Math.random().toString(36).slice(2)} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
+          <div key={c.cycle?.join('->') ?? Math.random().toString(36).slice(2)} className="flex items-center justify-between rounded-lg border-b border-gray-800 px-2 -mx-2 py-1.5 transition-colors last:border-0 hover:bg-white/5">
             <span className="text-sm text-red-300 font-mono">{c.cycle?.join(' → ')}</span>
             <AskAIButton query={`Why does this circular dependency exist: ${c.cycle?.join(' → ')}? How should it be resolved?`} />
           </div>
@@ -77,7 +77,7 @@ export default function Architecture() {
 
       <Section title={`Orphan Services (${data?.orphanServices?.length ?? 0})`}>
         {(data?.orphanServices ?? []).map((s: any) => (
-          <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
+          <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between rounded-lg border-b border-gray-800 px-2 -mx-2 py-1.5 transition-colors last:border-0 hover:bg-white/5">
             <div className="flex items-center">
               <Link
                 to={serviceRoutePath(s.id ?? s.name)}
@@ -96,7 +96,7 @@ export default function Architecture() {
 
       <Section title={`Unowned Services (${data?.unownedServices?.length ?? 0})`} danger>
         {(data?.unownedServices ?? []).map((s: any) => (
-          <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
+          <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between rounded-lg border-b border-gray-800 px-2 -mx-2 py-1.5 transition-colors last:border-0 hover:bg-white/5">
             <div className="flex items-center">
               <Link
                 to={serviceRoutePath(s.id ?? s.name)}

@@ -140,14 +140,14 @@ export default function ServiceDetail() {
         <button
           onClick={copyId}
           title="Copy service ID"
-          className="text-xs font-mono text-gray-500 bg-gray-800 hover:bg-gray-700 px-2 py-0.5 rounded border border-gray-700 transition-colors cursor-pointer"
+          className="text-xs font-mono text-gray-500 bg-gray-800 hover:bg-gray-700 px-2 py-0.5 rounded border border-gray-700 transition-all active:scale-95 cursor-pointer"
         >
           {copied ? '✓ copied' : id}
         </button>
         <button
           onClick={shareLink}
           title="Copy link to this service"
-          className="text-xs text-gray-400 bg-gray-800 hover:bg-gray-700 px-2 py-0.5 rounded border border-gray-700 transition-colors cursor-pointer ml-auto"
+          className="text-xs text-gray-400 bg-gray-800 hover:bg-gray-700 px-2 py-0.5 rounded border border-gray-700 transition-all active:scale-95 cursor-pointer ml-auto"
         >
           {shared ? '✓ Link copied' : '⎘ Share'}
         </button>
@@ -187,7 +187,7 @@ export default function ServiceDetail() {
               const evidence = owner.evidence ?? owner.evidence_sources ?? owner.owner?.evidence_sources ?? [];
               const isSelected = selectedOwnerId === ownerId;
               return (
-                <div key={`${ownerId}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-800 bg-gray-950/60 px-3 py-2">
+                <div key={`${ownerId}-${i}`} className="hover-card flex flex-wrap items-center gap-2 rounded-lg border border-gray-800 bg-gray-950/60 px-3 py-2">
                   <span className="text-sm font-medium text-white">{ownerNameValue}</span>
                   <span className="text-xs text-gray-400">{ownerConfidenceValue}/100</span>
                   {evidence.length > 0 && (
@@ -263,7 +263,7 @@ export default function ServiceDetail() {
               addOwnerMutation.mutate();
             }}
             disabled={addOwnerMutation.isPending || !ownerName.trim()}
-            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded px-3 py-2 text-sm font-medium text-white"
+            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded px-3 py-2 text-sm font-medium text-white transition-all active:scale-95 disabled:active:scale-100"
           >
             {addOwnerMutation.isPending ? 'Saving...' : 'Add owner'}
           </button>
@@ -290,7 +290,7 @@ export default function ServiceDetail() {
               <h3 className="text-sm font-medium text-gray-400 mb-2">Depends on ({downstream.length})</h3>
               <div className="space-y-1">
                 {downstream.map((d: any, i: number) => (
-                  <div key={i} className="flex items-center justify-between">
+                  <div key={i} className="flex items-center justify-between rounded-lg px-2 py-1 -mx-2 transition-colors hover:bg-white/5">
                     <Link to={serviceRoutePath(d.id ?? d.name ?? '')} className="text-sm text-blue-400 hover:underline">
                       {d.name}
                     </Link>
@@ -310,7 +310,7 @@ export default function ServiceDetail() {
               <h3 className="text-sm font-medium text-gray-400 mb-2">Used by ({upstream.length})</h3>
               <div className="space-y-1">
                 {upstream.map((u: any, i: number) => (
-                  <Link key={i} to={serviceRoutePath(u.id ?? u.name ?? '')} className="block text-sm text-blue-400 hover:underline">
+                  <Link key={i} to={serviceRoutePath(u.id ?? u.name ?? '')} className="block rounded-lg px-2 py-1 -mx-2 text-sm text-blue-400 transition-colors hover:bg-white/5 hover:underline">
                     {u.name}
                   </Link>
                 ))}

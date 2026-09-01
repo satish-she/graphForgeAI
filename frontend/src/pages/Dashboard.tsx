@@ -157,7 +157,7 @@ export default function Dashboard() {
         <h2 className="text-2xl font-semibold">Engineering Dashboard</h2>
         <button
           onClick={() => refetch()}
-          className="text-xs text-gray-500 hover:text-white px-3 py-1.5 bg-gray-800 hover:bg-gray-700 rounded border border-gray-700 transition-colors"
+          className="text-xs text-gray-500 hover:text-white px-3 py-1.5 bg-gray-800 hover:bg-gray-700 rounded border border-gray-700 transition-all active:scale-95"
           title="Refresh dashboard data"
         >
           ↻ Refresh
@@ -245,7 +245,7 @@ export default function Dashboard() {
             {quickWins.map((win, i) => (
               <div
                 key={i}
-                className={`flex items-center gap-3 rounded-lg border px-4 py-3 ${
+                className={`hover-card flex items-center gap-3 rounded-lg border px-4 py-3 ${
                   win.severity === 'high'
                     ? 'bg-red-950/40 border-red-900'
                     : win.severity === 'medium'
@@ -257,7 +257,7 @@ export default function Dashboard() {
                 <p className="flex-1 text-sm text-gray-200">{win.message}</p>
                 <button
                   onClick={() => handleQuickWinAction(win)}
-                  className={`text-xs font-medium px-3 py-1.5 rounded transition-colors shrink-0 ${
+                  className={`text-xs font-medium px-3 py-1.5 rounded transition-all active:scale-95 shrink-0 ${
                     win.severity === 'high'
                       ? 'bg-red-800 hover:bg-red-700 text-red-100'
                       : win.severity === 'medium'
@@ -290,9 +290,9 @@ export default function Dashboard() {
                 {risks.unownedServices.map((s: any) => {
                   const grade = healthGrade(s.health_score);
                   return (
-                    <tr key={s.id} className="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
+                    <tr key={s.id} className="group border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
                       <td className="px-4 py-2">
-                        <Link to={serviceRoutePath(s.id ?? s.name)} className="text-blue-400 hover:underline">
+                        <Link to={serviceRoutePath(s.id ?? s.name)} className="text-blue-400 group-hover:text-blue-300 hover:underline">
                           {s.name}
                         </Link>
                       </td>
@@ -316,9 +316,9 @@ export default function Dashboard() {
 
 function MetricCard({ label, value, highlight, clickable }: { label: string; value: string | number; highlight?: boolean; clickable?: boolean }) {
   return (
-    <div className={`bg-gray-900 rounded-lg p-5 border transition-colors ${
+    <div className={`rounded-lg p-5 border ${clickable ? 'hover-card' : 'transition-colors'} ${
       highlight ? 'border-red-800' : 'border-gray-800'
-    } ${clickable ? 'hover:border-blue-600 cursor-pointer' : ''}`}>
+    } ${clickable ? 'bg-gray-900 hover:border-blue-600 cursor-pointer' : 'bg-gray-900'}`}>
       <p className="text-gray-400 text-sm">{label}</p>
       <p className={`text-3xl font-bold mt-1 ${highlight ? 'text-red-400' : 'text-white'}`}>{value}</p>
     </div>

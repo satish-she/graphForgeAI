@@ -45,7 +45,7 @@ export default function Admin() {
               </thead>
               <tbody>
                 {(users ?? []).map((u: any) => (
-                  <tr key={u.id} className="border-t border-gray-800">
+                  <tr key={u.id} className="border-t border-gray-800 transition-colors hover:bg-gray-800/50">
                     <td className="px-4 py-3">{u.email}</td>
                     <td className="px-4 py-3">
                       <span className={`text-xs font-medium capitalize px-2 py-0.5 rounded ${
@@ -90,7 +90,7 @@ export default function Admin() {
               </thead>
               <tbody>
                 {(auditLog ?? []).slice(0, auditLimit).map((e: any) => (
-                  <tr key={e.id} className="border-t border-gray-800">
+                  <tr key={e.id} className="border-t border-gray-800 transition-colors hover:bg-gray-800/50">
                     <td className="px-4 py-3 text-gray-400 text-xs">{relativeTime(e.timestamp)}</td>
                     <td className="px-4 py-3 font-mono text-xs">{e.action}</td>
                     <td className="px-4 py-3 text-gray-400 text-xs">{e.resource_type} {e.resource_id}</td>
@@ -107,7 +107,7 @@ export default function Admin() {
           {(auditLog?.length ?? 0) > auditLimit && (
             <button
               onClick={() => setAuditLimit((l) => l + 20)}
-              className="w-full py-2 text-xs text-gray-500 hover:text-gray-300 border-t border-gray-800 transition-colors"
+              className="w-full py-2 text-xs text-gray-500 hover:text-gray-300 hover:bg-gray-800/40 border-t border-gray-800 transition-colors"
             >
               Show more ({(auditLog?.length ?? 0) - auditLimit} remaining)
             </button>

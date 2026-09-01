@@ -65,7 +65,11 @@ export class OllamaProvider implements IAIProvider {
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const parsed = responseSchema.parse(JSON.parse(jsonMatch[0]));
-        if (parsed.answer && parsed.answer.length > structuredAnswer.answer.length) {
+        // Only let the model's rewrite replace our formatted draft if it actually kept the
+        // "### Service" + "**Label:** value" structure — otherwise small local models tend to
+        // flatten it into unstructured prose, which is exactly what we're trying to avoid.
+        const looksStructured = /^###\s+\S/m.test(parsed.answer) && /\*\*[^*\n]+:\*\*/.test(parsed.answer);
+        if (parsed.answer && looksStructured && parsed.answer.length > structuredAnswer.answer.length * 0.6) {
           return {
             answer: parsed.answer,
             citations: structuredAnswer.citations,
@@ -154,7 +158,7 @@ export class OllamaProvider implements IAIProvider {
 
     const hopLines = Object.entries(byHop)
       .sort(([a], [b]) => Number(a) - Number(b))
-      .map(([hop, names]) => `  Hop ${hop}: ${names.join(', ')}`)
+      .map(([hop, names]) => `**Hop ${hop}:** ${names.join(', ')}`)
       .join('\n');
 
     const ownerSet = new Set<string>();
@@ -165,25 +169,26 @@ export class OllamaProvider implements IAIProvider {
     const overallRisk = highRisk.length > 0 ? 'HIGH' : medRisk.length > 0 ? 'MEDIUM' : 'LOW';
     const conf = highRisk.length > 0 ? CONFIDENCE.IMPACT_HIGH_RISK : medRisk.length > 0 ? CONFIDENCE.IMPACT_MED_RISK : CONFIDENCE.IMPACT_LOW_RISK;
 
-    const parts: string[] = [
-      `If ${serviceName} changes or its API is modified, ${dedupedImpactRows.length} service(s) will be affected across ${Object.keys(byHop).length} hop(s). Overall blast-radius risk: ${overallRisk}.`,
-      `\nAffected services by dependency depth:\n${hopLines}`,
+    const lines: string[] = [
+      `### ${serviceName} — Impact Analysis`,
+      `**Overall risk:** ${overallRisk}`,
+      `**Affected services:** ${dedupedImpactRows.length} across ${Object.keys(byHop).length} hop(s)`,
+      '',
+      hopLines,
     ];
 
     if (highRisk.length > 0) {
-      parts.push(`\nHIGH risk (${highRisk.length}): ${highRisk.map((r: any) => r.serviceName ?? r.serviceId).join(', ')} — these have critical-tagged dependency edges.`);
+      lines.push(`**High risk (${highRisk.length}):** ${highRisk.map((r: any) => r.serviceName ?? r.serviceId).join(', ')}`);
     }
     if (medRisk.length > 0) {
-      parts.push(`MEDIUM risk (${medRisk.length}): ${medRisk.map((r: any) => r.serviceName ?? r.serviceId).join(', ')} — direct dependents (1 hop).`);
+      lines.push(`**Medium risk (${medRisk.length}):** ${medRisk.map((r: any) => r.serviceName ?? r.serviceId).join(', ')}`);
     }
     if (lowRisk.length > 0) {
-      parts.push(`LOW risk (${lowRisk.length}): ${lowRisk.map((r: any) => r.serviceName ?? r.serviceId).join(', ')} — transitive dependents.`);
+      lines.push(`**Low risk (${lowRisk.length}):** ${lowRisk.map((r: any) => r.serviceName ?? r.serviceId).join(', ')}`);
     }
-    if (ownerSet.size > 0) {
-      parts.push(`\nTeams to notify: ${[...ownerSet].join(', ')}.`);
-    }
+    lines.push(`**Teams to notify:** ${ownerSet.size > 0 ? [...ownerSet].join(', ') : 'None identified'}`);
 
-    return { answer: parts.join('\n'), citations, confidence: conf };
+    return { answer: lines.join('\n'), citations, confidence: conf };
   }
 
   private buildOwnershipAnswer(serviceName: string, ownerRows: any[], context: RAGContext): StructuredResult {
@@ -202,18 +207,19 @@ export class OllamaProvider implements IAIProvider {
     const topOwner = owners.reduce((best: any, o: any) =>
       (o.confidence ?? 0) > (best?.confidence ?? 0) ? o : best, owners[0]);
 
-    const ownerLines = owners.map((o: any) => {
-      const conf = o.confidence != null ? ` (confidence: ${o.confidence}/100)` : '';
-      const evidence = Array.isArray(o.evidence) && o.evidence.length > 0 ? ` [${o.evidence.join(', ')}]` : '';
-      return `  - ${o.name}${conf}${evidence}`;
-    }).join('\n');
-
     const confScore = topOwner?.confidence ?? 50;
     const confLabel = confScore >= 70 ? 'HIGH' : confScore >= 40 ? 'MEDIUM' : 'LOW';
     const normalized = Math.min(CONFIDENCE.MAX_OWNERSHIP, 0.5 + confScore / 200);
 
+    const lines = [
+      `### ${serviceName}`,
+      `**Owned by:** ${owners.map((o: any) => o.name).join(', ')}`,
+      `**Confidence:** ${confScore}/100 (${confLabel})`,
+      `**Evidence:** ${Array.isArray(topOwner.evidence) && topOwner.evidence.length > 0 ? topOwner.evidence.join(', ') : 'CODEOWNERS'}`,
+    ];
+
     return {
-      answer: `${serviceName} is owned by:\n${ownerLines}\n\nPrimary owner: ${topOwner.name} — ownership confidence: ${confScore}/100 (${confLabel}).\nEvidence: ${Array.isArray(topOwner.evidence) ? topOwner.evidence.join(', ') : 'CODEOWNERS'}.`,
+      answer: lines.join('\n'),
       citations,
       confidence: normalized,
       low_confidence_message: normalized < 0.6 ? 'Ownership evidence is weak or incomplete.' : null,
@@ -235,16 +241,18 @@ export class OllamaProvider implements IAIProvider {
     const overall = Number(row.overall);
     const grade = overall >= 85 ? 'A' : overall >= 70 ? 'B' : overall >= 55 ? 'C' : overall >= 40 ? 'D' : 'F';
 
-    const dimensions = [
-      row.ownership     != null ? `  Ownership:        ${row.ownership}/100`     : null,
-      row.documentation != null ? `  Documentation:    ${row.documentation}/100` : null,
-      row.dependency_risk != null ? `  Dependency Risk:  ${row.dependency_risk}/100` : null,
-      row.bus_factor    != null ? `  Bus Factor:       ${row.bus_factor}/100`    : null,
-      row.test_coverage != null ? `  Test Coverage:    ${row.test_coverage}/100` : null,
-    ].filter(Boolean).join('\n');
+    const lines = [
+      `### ${serviceName}`,
+      `**Health:** ${overall}/100 (Grade ${grade})`,
+      row.ownership        != null ? `**Ownership:** ${row.ownership}/100` : null,
+      row.documentation     != null ? `**Documentation:** ${row.documentation}/100` : null,
+      row.dependency_risk   != null ? `**Dependency Risk:** ${row.dependency_risk}/100` : null,
+      row.bus_factor        != null ? `**Bus Factor:** ${row.bus_factor}/100` : null,
+      row.test_coverage     != null ? `**Test Coverage:** ${row.test_coverage}/100` : null,
+    ].filter((line): line is string => line !== null);
 
     return {
-      answer: `${serviceName} Engineering Health Score: ${overall}/100 (Grade ${grade}).\n\n${dimensions || 'Dimension breakdown not available.'}`,
+      answer: lines.join('\n'),
       citations,
       confidence: CONFIDENCE.HEALTH,
       low_confidence_message: null,
@@ -266,24 +274,17 @@ export class OllamaProvider implements IAIProvider {
     const downstream = (row.downstream as any[] ?? []).filter((d) => d?.name);
     const upstream   = (row.upstream   as any[] ?? []).filter((u) => u?.name);
 
-    const parts: string[] = [`Dependency map for ${serviceName}:`];
+    for (const d of downstream) citations.push({ type: 'graph_node', id: d.name, label: d.name });
+    for (const u of upstream) citations.push({ type: 'graph_node', id: u.name, label: u.name });
 
-    if (downstream.length > 0) {
-      parts.push(`\nDependencies (services ${serviceName} calls):\n${downstream.map((d: any) => `  - ${d.name}${d.criticality ? ` [criticality: ${d.criticality}]` : ''}`).join('\n')}`);
-      for (const d of downstream) citations.push({ type: 'graph_node', id: d.name, label: d.name });
-    } else {
-      parts.push(`\nNo outbound dependencies found.`);
-    }
-
-    if (upstream.length > 0) {
-      parts.push(`\nDepended on by (services that call ${serviceName}):\n${upstream.map((u: any) => `  - ${u.name}`).join('\n')}`);
-      for (const u of upstream) citations.push({ type: 'graph_node', id: u.name, label: u.name });
-    } else {
-      parts.push(`\nNo upstream callers found.`);
-    }
+    const lines = [
+      `### ${serviceName}`,
+      `**Depends on:** ${downstream.length > 0 ? downstream.map((d: any) => `${d.name}${d.criticality ? ` (${d.criticality})` : ''}`).join(', ') : 'None'}`,
+      `**Used by:** ${upstream.length > 0 ? upstream.map((u: any) => u.name).join(', ') : 'None'}`,
+    ];
 
     const hasData = downstream.length > 0 || upstream.length > 0;
-    return { answer: parts.join('\n'), citations, confidence: hasData ? CONFIDENCE.DEPENDENCY_HIT : CONFIDENCE.DEPENDENCY_MISS, low_confidence_message: hasData ? null : 'Dependency evidence is missing or incomplete.' };
+    return { answer: lines.join('\n'), citations, confidence: hasData ? CONFIDENCE.DEPENDENCY_HIT : CONFIDENCE.DEPENDENCY_MISS, low_confidence_message: hasData ? null : 'Dependency evidence is missing or incomplete.' };
   }
 
   private buildGeneralAnswer(context: RAGContext): StructuredResult {
@@ -293,12 +294,17 @@ export class OllamaProvider implements IAIProvider {
     for (const node of context.graphNodes.slice(0, 5)) {
       const s: any = (node as any).s ?? node;
       const serviceName = String(s.name ?? 'Unknown');
-      const domain = s.domain ? ` (domain: ${s.domain})` : '';
-      const health = s.health_score != null ? ` Health: ${s.health_score}/100.` : '';
+      const domainSuffix = s.domain && s.domain.toLowerCase() !== serviceName.toLowerCase() ? ` (${s.domain})` : '';
       const owners = ((node as any).owners ?? []).filter((o: any) => o?.name);
       const deps   = ((node as any).deps   ?? []).filter((d: any) => d?.name);
 
-      parts.push(`${serviceName}${domain}:${health}${owners.length > 0 ? ` Owned by ${owners.map((o: any) => o.name).join(', ')}.` : ''}${deps.length > 0 ? ` Depends on: ${deps.map((d: any) => d.name).join(', ')}.` : ''}`);
+      const lines = [
+        `### ${serviceName}${domainSuffix}`,
+        `**Health:** ${s.health_score != null ? `${s.health_score}/100` : 'Not scored yet'}`,
+        `**Owned by:** ${owners.length > 0 ? owners.map((o: any) => o.name).join(', ') : 'Unassigned'}`,
+        `**Depends on:** ${deps.length > 0 ? deps.map((d: any) => d.name).join(', ') : 'None'}`,
+      ];
+      parts.push(lines.join('\n'));
       citations.push({ type: 'graph_node', id: String(s.id ?? serviceName), label: serviceName });
     }
 
@@ -307,7 +313,7 @@ export class OllamaProvider implements IAIProvider {
       .map((c) => c.content.match(/File: (.+)/)?.[1])
       .filter(Boolean);
     if (fileNames.length > 0) {
-      parts.push(`Related files: ${fileNames.join(', ')}.`);
+      parts.push(`**Related files:** ${fileNames.join(', ')}`);
     }
 
     if (parts.length === 0) {
@@ -320,7 +326,7 @@ export class OllamaProvider implements IAIProvider {
     }
 
     const conf = citations.length >= 3 ? CONFIDENCE.GENERAL_MULTI_NODE : citations.length >= 1 ? CONFIDENCE.GENERAL_ONE_NODE : CONFIDENCE.KEYWORD_MISS;
-    return { answer: parts.join('\n'), citations, confidence: conf, low_confidence_message: conf < 0.6 ? 'I do not have enough evidence to answer this confidently.' : null };
+    return { answer: parts.join('\n\n'), citations, confidence: conf, low_confidence_message: conf < 0.6 ? 'I do not have enough evidence to answer this confidently.' : null };
   }
 
   async createEmbedding(text: string): Promise<number[]> {

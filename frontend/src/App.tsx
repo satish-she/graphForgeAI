@@ -1,4 +1,4 @@
-import { Routes, Route, NavLink, Link } from 'react-router-dom';
+import { Routes, Route, NavLink, Link, useLocation } from 'react-router-dom';
 import { useIsFetching } from '@tanstack/react-query';
 import Dashboard from './pages/Dashboard';
 import ServiceExplorer from './pages/ServiceExplorer';
@@ -41,6 +41,7 @@ function NotFound() {
 }
 
 export default function App() {
+  const location = useLocation();
   return (
     <div className="app-shell flex h-screen text-gray-100">
       <GlobalLoadingBar />
@@ -110,7 +111,7 @@ export default function App() {
           </div>
         </header>
 
-        <div className="p-5 md:p-7">
+        <div key={location.pathname} className="route-transition p-5 md:p-7">
           <ErrorBoundary>
             <Routes>
               <Route path="/" element={<Dashboard />} />

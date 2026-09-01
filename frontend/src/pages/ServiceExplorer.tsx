@@ -68,12 +68,12 @@ export default function ServiceExplorer() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search services..."
-          className="w-64 bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+          className="w-64 bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-sm text-white placeholder-gray-500 transition-colors focus:outline-none focus:border-blue-500"
         />
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value as 'all' | 'service' | 'dependency')}
-          className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+          className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white transition-colors focus:outline-none focus:border-blue-500"
         >
           <option value="service">User/org services</option>
           <option value="dependency">Package dependencies</option>
@@ -136,9 +136,9 @@ export default function ServiceExplorer() {
               {sorted.map((s: any) => {
                 const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
                 return (
-                  <tr key={s.id} className="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
+                  <tr key={s.id} className="group border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
                     <td className="px-4 py-3">
-                      <Link to={serviceRoutePath(s.id)} className="text-blue-400 hover:underline">
+                      <Link to={serviceRoutePath(s.id)} className="text-blue-400 group-hover:text-blue-300 hover:underline">
                         {s.name}
                       </Link>
                     </td>

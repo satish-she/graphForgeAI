@@ -2,7 +2,9 @@ import { useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import CytoscapeComponent from 'react-cytoscapejs';
+import { Maximize2, Network, Search, Waypoints, X } from 'lucide-react';
 import { getServices, getServiceDeps, serviceRoutePath } from '../lib/api';
+import { Badge, EmptyState, Panel, SectionLabel, Skeleton } from '../components/ui';
 
 function normalizeServiceId(value: unknown): string {
   if (value == null) return '';
@@ -14,27 +16,103 @@ function normalizeServiceId(value: unknown): string {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const stylesheet: any[] = [
-  { selector: 'node[type="Service"]',    style: { 'background-color': '#3B82F6', shape: 'roundrectangle', label: 'data(label)', color: '#fff', 'font-size': 10, 'text-valign': 'center', 'text-halign': 'center', 'cursor': 'pointer' } },
-  { selector: 'node[type="Dependency"]', style: { 'background-color': '#8B5CF6', shape: 'ellipse', label: 'data(label)', color: '#fff', 'font-size': 9, 'text-valign': 'center', 'text-halign': 'center', 'cursor': 'pointer', 'border-width': 1, 'border-color': '#C4B5FD' } },
-  { selector: 'node[type="API"]',        style: { 'background-color': '#10B981', shape: 'ellipse',         label: 'data(label)', color: '#fff', 'font-size': 10 } },
-  { selector: 'node[type="Repository"]', style: { 'background-color': '#8B5CF6', shape: 'diamond',         label: 'data(label)', color: '#fff', 'font-size': 10 } },
-  { selector: 'node[type="Team"]',       style: { 'background-color': '#F59E0B', shape: 'hexagon',         label: 'data(label)', 'font-size': 10 } },
+  {
+    selector: 'node',
+    style: {
+      label: 'data(label)',
+      color: '#E2E8F0',
+      'font-size': 12,
+      'font-weight': 600,
+      'text-valign': 'bottom',
+      'text-halign': 'center',
+      'text-margin-y': 8,
+      'text-wrap': 'wrap',
+      'text-max-width': '110px',
+      'text-background-color': '#020617',
+      'text-background-opacity': 0.9,
+      'text-background-shape': 'roundrectangle',
+      'text-background-padding': '4px',
+      'overlay-padding': 6,
+      'z-index': 10,
+      'transition-property': 'background-color, border-color, border-width, opacity, font-size, text-background-opacity',
+      'transition-duration': 180,
+    },
+  },
+  { selector: 'node[type="Service"]',    style: { 'background-color': '#3B82F6', shape: 'roundrectangle', width: 40, height: 40, 'cursor': 'pointer' } },
+  { selector: 'node[type="Dependency"]', style: { 'background-color': '#8B5CF6', shape: 'ellipse', width: 30, height: 30, 'cursor': 'pointer', 'border-width': 1, 'border-color': '#C4B5FD' } },
+  { selector: 'node[type="API"]',        style: { 'background-color': '#10B981', shape: 'ellipse',         width: 34, height: 34 } },
+  { selector: 'node[type="Repository"]', style: { 'background-color': '#8B5CF6', shape: 'diamond',         width: 36, height: 36 } },
+  { selector: 'node[type="Team"]',       style: { 'background-color': '#F59E0B', shape: 'hexagon',         width: 36, height: 36 } },
   // Highlighted node when pre-filtered from Architecture page
   { selector: 'node.highlighted',        style: { 'background-color': '#F97316', 'border-color': '#FBBF24', 'border-width': 3 } },
+  // Hover interaction: focus the hovered node — bigger, bolder label — dim everything not connected to it
+  {
+    selector: 'node.focused',
+    style: {
+      'border-width': 3,
+      'border-color': '#60A5FA',
+      'font-size': 16,
+      'font-weight': 700,
+      'text-background-opacity': 1,
+      'z-index': 20,
+    },
+  },
+  { selector: '.dimmed',                 style: { opacity: 0.12 } },
   {
     selector: 'edge',
     style: {
       'line-color': '#4B5563',
       'target-arrow-color': '#4B5563',
       'target-arrow-shape': 'triangle',
+      'arrow-scale': 0.8,
       'curve-style': 'bezier',
-      label: 'data(criticality)',
+      width: 1.5,
+      opacity: 0.85,
       'font-size': 8,
-      color: '#6B7280',
+      color: '#94A3B8',
+      'text-background-color': '#020617',
+      'text-background-opacity': 0.78,
+      'text-background-padding': '1px',
+      'transition-property': 'line-color, opacity, width',
+      'transition-duration': 180,
     },
   },
-  { selector: 'edge[criticality="high"]',   style: { 'line-color': '#EF4444', 'target-arrow-color': '#EF4444' } },
+  // Only surface a text label for high-risk edges — medium/low are conveyed by color + legend,
+  // so every edge doesn't compete for label space with the nodes it connects.
+  { selector: 'edge[criticality="high"]',   style: { 'line-color': '#EF4444', 'target-arrow-color': '#EF4444', width: 2, label: 'data(criticality)' } },
   { selector: 'edge[criticality="medium"]', style: { 'line-color': '#F59E0B', 'target-arrow-color': '#F59E0B' } },
+];
+
+const GRAPH_LAYOUT = {
+  name: 'cose',
+  animate: true,
+  animationDuration: 900,
+  fit: true,
+  padding: 40,
+  nodeRepulsion: 6000,
+  idealEdgeLength: 80,
+  edgeElasticity: 60,
+  nodeOverlap: 20,
+  gravity: 0.4,
+  componentSpacing: 90,
+  numIter: 1500,
+};
+
+// Floor on how far the graph can zoom out when fitting — without this, a
+// spread-out layout with many nodes fits by shrinking text until it's unreadable.
+// Below this zoom the graph is panned/scrolled instead of shrunk further.
+const MIN_READABLE_ZOOM = 0.75;
+
+const LEGEND_NODES: { label: string; className: string; hint?: string }[] = [
+  { label: 'Service', className: 'bg-blue-500', hint: 'click to open' },
+  { label: 'Dependency', className: 'bg-violet-500' },
+  { label: 'Highlighted', className: 'bg-orange-500' },
+];
+
+const LEGEND_EDGES: { label: string; className: string }[] = [
+  { label: 'High risk', className: 'bg-red-500' },
+  { label: 'Medium risk', className: 'bg-yellow-500' },
+  { label: 'Low risk', className: 'bg-gray-400' },
 ];
 
 export default function GraphExplorer() {
@@ -134,6 +212,19 @@ export default function GraphExplorer() {
         navigate(serviceRoutePath(svcId));
       }
     });
+    // Hover a node to trace its direct connections — everything else fades out
+    cy.on('mouseover', 'node', (evt: any) => {
+      const node = evt.target;
+      const neighborhood = node.closedNeighborhood();
+      cy.elements().not(neighborhood).addClass('dimmed');
+      node.addClass('focused');
+      cy.container().style.cursor = 'pointer';
+    });
+    cy.on('mouseout', 'node', (evt: any) => {
+      cy.elements().removeClass('dimmed');
+      evt.target.removeClass('focused');
+      cy.container().style.cursor = 'default';
+    });
     // If a node is highlighted (from Architecture page), center and zoom to it
     if (highlightId) {
       setTimeout(() => {
@@ -146,8 +237,6 @@ export default function GraphExplorer() {
   }, [navigate, highlightId]);
 
   const [nodeSearch, setNodeSearch] = useState('');
-
-  if (isLoading) return <div className="p-8 text-gray-400">Loading graph...</div>;
 
   const allNodes = elements.filter((el) => !('source' in el.data));
   const allEdges = elements.filter((el) => 'source' in el.data);
@@ -169,79 +258,118 @@ export default function GraphExplorer() {
     : elements;
 
   return (
-    <div className="p-8 space-y-4 flex flex-col" style={{ height: 'calc(100vh - 2rem)' }}>
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-semibold">Graph Explorer</h2>
+    <div className="flex flex-col gap-4" style={{ height: 'calc(100vh - 4.5rem)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          {nodeCount > 0 && (
-            <span className="text-xs text-gray-500">
-              {nodeSearch ? `${visibleNodeIds.size} of ` : ''}{nodeCount} services · {edgeCount} dependencies
-              {highlightId && <span className="ml-2 text-orange-400">· highlighting: {highlightId}</span>}
-            </span>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-300 ring-1 ring-blue-500/30">
+            <Network size={18} />
+          </div>
+          <div>
+            <SectionLabel>Engineering estate</SectionLabel>
+            <h2 className="text-2xl font-semibold text-white">Engineering Graph</h2>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {!isLoading && (
+            <Badge tone="slate">
+              {nodeSearch ? `${visibleNodeIds.size} of ${nodeCount}` : nodeCount} services · {edgeCount} dependencies
+            </Badge>
           )}
+          {highlightId && <Badge tone="amber">Highlighting {highlightId}</Badge>}
+          <span className="hidden text-xs text-slate-600 lg:inline">Drag to pan · Scroll to zoom</span>
           <button
             type="button"
             onClick={() => cyRef.current?.fit(undefined, 40)}
-            className="text-xs px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white rounded border border-gray-700 transition-colors"
+            className="icon-btn active:scale-90"
             title="Reset zoom to fit all nodes"
+            aria-label="Fit all nodes"
           >
-            ⊡ Fit all
+            <Maximize2 size={15} />
           </button>
         </div>
       </div>
-      <div className="flex items-center gap-4 flex-wrap">
-        <input
-          value={nodeSearch}
-          onChange={(e) => setNodeSearch(e.target.value)}
-          placeholder="Search services in graph..."
-          className="w-56 bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-        />
-        <select
-          value={nodeCategoryFilter}
-          onChange={(e) => setNodeCategoryFilter(e.target.value as 'service' | 'dependency' | 'all')}
-          className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500"
-        >
-          <option value="service">Services</option>
-          <option value="dependency">Dependencies</option>
-          <option value="all">All categories</option>
-        </select>
-        {nodeSearch && (
-          <button type="button" onClick={() => setNodeSearch('')} className="text-xs text-gray-500 hover:text-gray-300">
-            ✕ Clear
-          </button>
-        )}
-        <div className="flex items-center gap-4 text-xs text-gray-500 ml-auto flex-wrap">
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-500 inline-block" /> Service <span className="text-gray-600">(click to open)</span></span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-violet-500 inline-block" /> Dependency</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-orange-500 inline-block" /> Highlighted</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-red-500 inline-block" /> High</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-yellow-500 inline-block" /> Medium</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-gray-400 inline-block" /> Low</span>
-        </div>
-      </div>
-      <div className="flex-1 bg-gray-900 rounded-lg border border-gray-800 overflow-hidden min-h-0">
-        {elements.length > 0 ? (
-          <CytoscapeComponent
-            elements={filteredElements}
-            stylesheet={stylesheet}
-            layout={{ name: 'cose', animate: true, animationDuration: 800 } as never}
-            style={{ width: '100%', height: '100%', cursor: 'default' }}
-            cy={handleCyInit}
-          />
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500">
-            <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
-              <circle cx="20" cy="32" r="6" stroke="#374151" strokeWidth="2"/>
-              <circle cx="48" cy="18" r="6" stroke="#374151" strokeWidth="2"/>
-              <circle cx="48" cy="46" r="6" stroke="#374151" strokeWidth="2"/>
-              <line x1="26" y1="30" x2="42" y2="21" stroke="#374151" strokeWidth="1.5"/>
-              <line x1="26" y1="34" x2="42" y2="43" stroke="#374151" strokeWidth="1.5"/>
-            </svg>
-            <p className="text-sm">No graph data yet</p>
-            <p className="text-xs text-gray-600">Run a connector sync from the Admin page to populate the graph.</p>
+
+      <Panel className="p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative w-64">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              value={nodeSearch}
+              onChange={(e) => setNodeSearch(e.target.value)}
+              placeholder="Search services in graph..."
+              className="w-full rounded-lg border border-white/10 bg-slate-950/60 py-1.5 pl-8 pr-8 text-sm text-white placeholder-slate-500 transition-colors focus:border-blue-500/60 focus:outline-none"
+            />
+            {nodeSearch && (
+              <button
+                type="button"
+                onClick={() => setNodeSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
+          <select
+            value={nodeCategoryFilter}
+            onChange={(e) => setNodeCategoryFilter(e.target.value as 'service' | 'dependency' | 'all')}
+            className="rounded-lg border border-white/10 bg-slate-950/60 px-3 py-1.5 text-sm text-white transition-colors focus:border-blue-500/60 focus:outline-none"
+          >
+            <option value="service">Services</option>
+            <option value="dependency">Dependencies</option>
+            <option value="all">All categories</option>
+          </select>
+
+          <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
+            {LEGEND_NODES.map((item) => (
+              <span key={item.label} className="flex items-center gap-1.5">
+                <span className={`inline-block h-2.5 w-2.5 rounded-full ${item.className}`} />
+                {item.label}
+                {item.hint && <span className="text-slate-600">({item.hint})</span>}
+              </span>
+            ))}
+            <span className="hidden h-4 w-px bg-white/10 sm:inline-block" />
+            {LEGEND_EDGES.map((item) => (
+              <span key={item.label} className="flex items-center gap-1.5">
+                <span className={`inline-block h-0.5 w-3 rounded ${item.className}`} />
+                {item.label}
+              </span>
+            ))}
+          </div>
+        </div>
+      </Panel>
+
+      <Panel className="min-h-0 flex-1 overflow-hidden">
+        {isLoading ? (
+          <div className="flex h-full flex-col items-center justify-center gap-4 p-8">
+            <Skeleton className="h-8 w-8 rounded-full" />
+            <div className="w-full max-w-md space-y-2">
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-3 w-2/3" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+            <p className="text-xs text-slate-500">Loading engineering graph…</p>
+          </div>
+        ) : elements.length > 0 ? (
+          <div className="graph-canvas-enter h-full w-full">
+            <CytoscapeComponent
+              elements={filteredElements}
+              stylesheet={stylesheet}
+              layout={GRAPH_LAYOUT as never}
+              minZoom={MIN_READABLE_ZOOM}
+              maxZoom={2.5}
+              style={{ width: '100%', height: '100%', cursor: 'default' }}
+              cy={handleCyInit}
+            />
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Waypoints size={24} />}
+            title="No graph data yet"
+            description="Run a connector sync from the Admin page to populate the engineering graph."
+          />
         )}
-      </div>
+      </Panel>
     </div>
   );
 }

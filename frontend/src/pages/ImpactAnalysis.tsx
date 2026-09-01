@@ -77,7 +77,7 @@ export default function ImpactAnalysis() {
 
           <div className="space-y-3">
             {criticalServices.length > 0 ? criticalServices.slice(0, 6).map((svc: any) => (
-              <div key={String(svc.id ?? svc.name ?? 'service')} className="flex items-center justify-between rounded-xl border border-white/5 bg-slate-900/60 px-3 py-3">
+              <div key={String(svc.id ?? svc.name ?? 'service')} className="hover-card flex items-center justify-between rounded-xl border border-white/5 bg-slate-900/60 px-3 py-3">
                 <div>
                   <Link to={serviceRoutePath(svc.id ?? svc.name)} className="text-sm font-medium text-blue-300 hover:underline">
                     {svc.name}
@@ -95,19 +95,19 @@ export default function ImpactAnalysis() {
         <div className="glass-panel rounded-2xl p-5">
           <h3 className="text-lg font-semibold text-white">Risk summary</h3>
           <div className="mt-4 space-y-3">
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3">
+            <div className="hover-card rounded-xl border border-white/5 bg-slate-900/60 p-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-300">Circular dependencies</span>
                 <span className="font-semibold text-amber-300">{circular.length}</span>
               </div>
             </div>
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3">
+            <div className="hover-card rounded-xl border border-white/5 bg-slate-900/60 p-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-300">Orphan services</span>
                 <span className="font-semibold text-slate-200">{orphans.length}</span>
               </div>
             </div>
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3">
+            <div className="hover-card rounded-xl border border-white/5 bg-slate-900/60 p-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-300">Unowned services</span>
                 <span className="font-semibold text-rose-300">{unowned.length}</span>
@@ -120,15 +120,15 @@ export default function ImpactAnalysis() {
       <div className="glass-panel rounded-2xl p-5">
         <h3 className="text-lg font-semibold text-white">Recommended priority actions</h3>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
+          <div className="hover-card rounded-xl border border-red-500/20 bg-red-500/5 p-4">
             <p className="text-xs uppercase tracking-[0.12em] text-red-300">P0</p>
             <p className="mt-2 text-sm text-slate-200">Resolve circular dependency clusters and assign owners to unowned services before the demo.</p>
           </div>
-          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+          <div className="hover-card rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
             <p className="text-xs uppercase tracking-[0.12em] text-amber-300">P1</p>
             <p className="mt-2 text-sm text-slate-200">Document single-owner services and add health-guardrails to reduce bus-factor risk.</p>
           </div>
-          <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4">
+          <div className="hover-card rounded-xl border border-blue-500/20 bg-blue-500/5 p-4">
             <p className="text-xs uppercase tracking-[0.12em] text-blue-300">P2</p>
             <p className="mt-2 text-sm text-slate-200">Track orphaned service retirements and repeated dependency churn in the engineering backlog.</p>
           </div>

@@ -6,6 +6,7 @@ import { query } from '../lib/postgres';
 import { sanitizeQuery } from '../ai/safety';
 import { logger } from '../lib/logger';
 import { createHash } from 'node:crypto';
+import { dedupeImpactResults } from '../lib/impact';
 import {
   MAX_QUERY_LENGTH,
   MAX_KEYWORDS,
@@ -112,7 +113,7 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
   const kws = keywords.length ? keywords : ['service'];
 
   if (intent.type === 'impact') {
-    const impactRows = await runQuery(`
+    const impactRows = dedupeImpactResults((await runQuery(`
       MATCH path = (source:Service {id: $id})<-[:DEPENDS_ON*1..5]-(affected)
       WHERE ${SERVICE_ONLY_FILTER.replace('s.', 'affected.')}
         AND (affected:Service OR affected:API)
@@ -128,7 +129,7 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
                   ELSE 'LOW' END AS riskLevel,
              collect(owner.name) AS owners
       ORDER BY hops ASC
-    `, { id: intent.serviceId });
+    `, { id: intent.serviceId })) as any[]);
 
     const sourceRows = await runQuery(`
       MATCH (s:Service {id: $id})

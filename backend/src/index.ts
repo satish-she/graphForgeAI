@@ -14,6 +14,7 @@ import { aiRouter } from './routes/ai';
 import { connectorsRouter } from './routes/connectors';
 import { adminRouter } from './routes/admin';
 import { createAuthMiddleware } from './auth';
+import { logAuditEvent } from './lib/audit';
 
 const app = express();
 const authMiddleware = createAuthMiddleware({ publicPaths: ['/api/v1/health', '/api/v1/admin/demo-token'] });
@@ -77,6 +78,30 @@ app.get('/api/v1/dashboard', async (_req, res) => {
   } finally {
     await session.close();
   }
+});
+
+app.use((req, _res, next) => {
+  const start = Date.now();
+  const originalEnd = _res.end.bind(_res);
+  _res.end = function (...args: any[]) {
+    const duration_ms = Date.now() - start;
+    if (req.user && req.originalUrl) {
+      void logAuditEvent({
+        action: req.method.toLowerCase(),
+        user: req.user,
+        request: {
+          method: req.method,
+          path: req.path,
+          originalUrl: req.originalUrl,
+          ip: req.ip,
+          session_id: req.headers['x-session-id'] as string | undefined,
+        },
+        details: { duration_ms },
+      });
+    }
+    return originalEnd(...args);
+  };
+  next();
 });
 
 app.use('/api/v1/services', authMiddleware, servicesRouter);

@@ -1,11 +1,19 @@
 import { Router } from 'express';
 import { query } from '../lib/postgres';
+import { logAuditEvent } from '../lib/audit';
 
 export const connectorsRouter = Router();
 
-connectorsRouter.get('/', async (_req, res, next) => {
+connectorsRouter.get('/', async (req, res, next) => {
   try {
     const rows = await query(`SELECT * FROM connectors ORDER BY created_at DESC`);
+    await logAuditEvent({
+      action: 'read',
+      user: req.user,
+      request: { method: req.method, path: req.path, originalUrl: req.originalUrl, ip: req.ip, session_id: req.headers['x-session-id'] as string | undefined },
+      resource_type: 'connector',
+      resource_id: 'list',
+    });
     res.json(rows);
   } catch (err) { next(err); }
 });
@@ -30,6 +38,13 @@ connectorsRouter.post('/', async (req, res, next) => {
        VALUES ($1, $2, $3, $4) RETURNING *`,
       [String(name).trim(), type, JSON.stringify(cfg ?? {}), sync_interval_minutes ?? 60]
     );
+    await logAuditEvent({
+      action: 'create',
+      user: req.user,
+      request: { method: req.method, path: req.path, originalUrl: req.originalUrl, ip: req.ip, session_id: req.headers['x-session-id'] as string | undefined },
+      resource_type: 'connector',
+      resource_id: String(rows[0]?.id ?? String(name).trim()),
+    });
     res.status(201).json(rows[0]);
   } catch (err) { next(err); }
 });
@@ -59,6 +74,13 @@ connectorsRouter.patch('/:id', async (req, res, next) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Connector not found.' });
     }
+    await logAuditEvent({
+      action: 'update',
+      user: req.user,
+      request: { method: req.method, path: req.path, originalUrl: req.originalUrl, ip: req.ip, session_id: req.headers['x-session-id'] as string | undefined },
+      resource_type: 'connector',
+      resource_id: connectorId,
+    });
     res.json(rows[0]);
   } catch (err) { next(err); }
 });
@@ -77,6 +99,13 @@ connectorsRouter.delete('/:id', async (req, res, next) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Connector not found.' });
     }
+    await logAuditEvent({
+      action: 'delete',
+      user: req.user,
+      request: { method: req.method, path: req.path, originalUrl: req.originalUrl, ip: req.ip, session_id: req.headers['x-session-id'] as string | undefined },
+      resource_type: 'connector',
+      resource_id: req.params.id,
+    });
     res.json({ message: 'Connector disabled and removed from active syncs.', connector: rows[0] });
   } catch (err) { next(err); }
 });
@@ -95,6 +124,13 @@ connectorsRouter.post('/:id/sync', async (req, res, next) => {
     );
 
     if (activeJobs.length > 0) {
+      await logAuditEvent({
+        action: 'sync',
+        user: req.user,
+        request: { method: req.method, path: req.path, originalUrl: req.originalUrl, ip: req.ip, session_id: req.headers['x-session-id'] as string | undefined },
+        resource_type: 'connector',
+        resource_id: connectorId,
+      });
       return res.status(202).json(activeJobs[0]);
     }
 
@@ -102,6 +138,13 @@ connectorsRouter.post('/:id/sync', async (req, res, next) => {
       `INSERT INTO sync_jobs (connector_id, status, mode) VALUES ($1, 'pending', $2) RETURNING *`,
       [connectorId, mode]
     );
+    await logAuditEvent({
+      action: 'sync',
+      user: req.user,
+      request: { method: req.method, path: req.path, originalUrl: req.originalUrl, ip: req.ip, session_id: req.headers['x-session-id'] as string | undefined },
+      resource_type: 'connector',
+      resource_id: connectorId,
+    });
     res.status(202).json(rows[0]);
   } catch (err) { next(err); }
 });

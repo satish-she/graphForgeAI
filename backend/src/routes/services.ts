@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { runQuery, neo4jInt } from '../lib/neo4j';
 import { query as pgQuery } from '../lib/postgres';
+import { calculateOwnershipConfidence } from '../lib/ownership';
+import { dedupeImpactResults } from '../lib/impact';
 
 export const servicesRouter = Router();
 
@@ -198,7 +200,15 @@ servicesRouter.post('/*/ownership', async (req: Request, res: Response, next: Ne
     const ownerName = String(req.body?.owner_name ?? req.body?.name ?? '').trim();
     const ownerEmail = String(req.body?.owner_email ?? req.body?.email ?? '').trim();
     const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.map(String) : ['Manual assignment'];
-    const confidence = Number.isFinite(Number(req.body?.confidence)) ? Math.max(0, Math.min(100, Number(req.body.confidence))) : 70;
+    const computedConfidence = calculateOwnershipConfidence({
+      hasCodeowners: evidence.some((value: string) => /codeowners/i.test(value)),
+      topCommitterMatch: evidence.some((value: string) => /commit|committer/i.test(value)),
+      prReviewMajorityMatch: evidence.some((value: string) => /pr|review/i.test(value)),
+      teamMetadataMatch: evidence.some((value: string) => /team|org|owner/i.test(value)),
+    });
+    const confidence = Number.isFinite(Number(req.body?.confidence))
+      ? Math.max(0, Math.min(100, Number(req.body.confidence)))
+      : computedConfidence;
     if (!ownerName) { res.status(400).json({ error: 'owner_name is required' }); return; }
 
     const ownerKey = `manual:${ownerName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
@@ -235,7 +245,15 @@ servicesRouter.patch('/*/ownership/:ownerId', async (req: Request, res: Response
     const lookupIds = buildServiceLookupCandidates(lookupId);
     const ownerId = String(req.params.ownerId ?? '').trim();
     const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.map(String) : ['Manual assignment'];
-    const confidence = Number.isFinite(Number(req.body?.confidence)) ? Math.max(0, Math.min(100, Number(req.body.confidence))) : 70;
+    const computedConfidence = calculateOwnershipConfidence({
+      hasCodeowners: evidence.some((value: string) => /codeowners/i.test(value)),
+      topCommitterMatch: evidence.some((value: string) => /commit|committer/i.test(value)),
+      prReviewMajorityMatch: evidence.some((value: string) => /pr|review/i.test(value)),
+      teamMetadataMatch: evidence.some((value: string) => /team|org|owner/i.test(value)),
+    });
+    const confidence = Number.isFinite(Number(req.body?.confidence))
+      ? Math.max(0, Math.min(100, Number(req.body.confidence)))
+      : computedConfidence;
     if (!ownerId) { res.status(400).json({ error: 'ownerId is required' }); return; }
 
     const rows = await runQuery(`
@@ -304,7 +322,7 @@ servicesRouter.get('/:id/impact', async (req: Request, res: Response, next: Next
              collect(owner.name) AS owners
       ORDER BY hops ASC
     `, { id: req.params.id });
-    res.json(rows);
+    res.json(dedupeImpactResults((rows ?? []) as any[]));
   } catch (err) { next(err); }
 });
 

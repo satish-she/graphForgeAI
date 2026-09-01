@@ -2,6 +2,7 @@ import axios from 'axios';
 import { z } from 'zod';
 import type { IAIProvider, RAGContext, AIResponse } from '../types';
 import { buildSystemPrompt } from '../system-prompt';
+import { dedupeImpactResults } from '../../lib/impact';
 import {
   RESPONSE_TEMPERATURE,
   OLLAMA_MAX_TOKENS,
@@ -127,9 +128,10 @@ export class OllamaProvider implements IAIProvider {
   }
 
   private buildImpactAnswer(serviceName: string, impactRows: any[], context: RAGContext): StructuredResult {
+    const dedupedImpactRows = dedupeImpactResults(impactRows as any[]);
     const citations: AIResponse['citations'] = [{ type: 'graph_node', id: serviceName, label: serviceName }];
 
-    if (impactRows.length === 0) {
+    if (dedupedImpactRows.length === 0) {
       return {
         answer: `No services currently depend on ${serviceName} in the knowledge graph. It appears to have no downstream dependents, meaning changes to it carry low blast radius risk. Verify by running a full resync if this seems unexpected.`,
         citations,
@@ -138,12 +140,12 @@ export class OllamaProvider implements IAIProvider {
       };
     }
 
-    const highRisk = impactRows.filter((r: any) => r.riskLevel === 'HIGH');
-    const medRisk  = impactRows.filter((r: any) => r.riskLevel === 'MEDIUM');
-    const lowRisk  = impactRows.filter((r: any) => r.riskLevel === 'LOW');
+    const highRisk = dedupedImpactRows.filter((r: any) => r.riskLevel === 'HIGH');
+    const medRisk  = dedupedImpactRows.filter((r: any) => r.riskLevel === 'MEDIUM');
+    const lowRisk  = dedupedImpactRows.filter((r: any) => r.riskLevel === 'LOW');
 
     const byHop: Record<number, string[]> = {};
-    for (const r of impactRows) {
+    for (const r of dedupedImpactRows) {
       const hop = Number(r.depth ?? 1);
       if (!byHop[hop]) byHop[hop] = [];
       byHop[hop].push(String(r.serviceName ?? r.serviceId ?? '?'));
@@ -156,7 +158,7 @@ export class OllamaProvider implements IAIProvider {
       .join('\n');
 
     const ownerSet = new Set<string>();
-    for (const r of impactRows) {
+    for (const r of dedupedImpactRows) {
       for (const o of (r.owners ?? [])) { if (o) ownerSet.add(String(o)); }
     }
 
@@ -164,7 +166,7 @@ export class OllamaProvider implements IAIProvider {
     const conf = highRisk.length > 0 ? CONFIDENCE.IMPACT_HIGH_RISK : medRisk.length > 0 ? CONFIDENCE.IMPACT_MED_RISK : CONFIDENCE.IMPACT_LOW_RISK;
 
     const parts: string[] = [
-      `If ${serviceName} changes or its API is modified, ${impactRows.length} service(s) will be affected across ${Object.keys(byHop).length} hop(s). Overall blast-radius risk: ${overallRisk}.`,
+      `If ${serviceName} changes or its API is modified, ${dedupedImpactRows.length} service(s) will be affected across ${Object.keys(byHop).length} hop(s). Overall blast-radius risk: ${overallRisk}.`,
       `\nAffected services by dependency depth:\n${hopLines}`,
     ];
 

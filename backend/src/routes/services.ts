@@ -18,27 +18,63 @@ export function buildServiceLookupCandidates(rawId: string): string[] {
     if (!value) continue;
 
     const trimmed = value.trim();
-    normalized.add(trimmed);
-    normalized.add(trimmed.replace(/:service$/i, ''));
-    normalized.add(trimmed.replace(/^github:/i, ''));
-    normalized.add(trimmed.replace(/^local:/i, ''));
-    normalized.add(trimmed.replace(/^(github|local):/i, ''));
-    normalized.add(trimmed.replace(/^(github|local):/i, '').replace(/:service$/i, ''));
+    const directVariants = new Set<string>([
+      trimmed,
+      trimmed.replace(/:service$/i, ''),
+      trimmed.replace(/^github:/i, 'github/'),
+      trimmed.replace(/^local:/i, 'local/'),
+      trimmed.replace(/^github\//i, ''),
+      trimmed.replace(/^local\//i, ''),
+      trimmed.replace(/^(github|local):/i, ''),
+      trimmed.replace(/^(github|local):/i, '').replace(/:service$/i, ''),
+      trimmed.replace(/^github:/i, '').replace(/:service$/i, ''),
+      trimmed.replace(/^local:/i, '').replace(/:service$/i, ''),
+      trimmed.replace(/^github\//i, 'github:').replace(/$/, ':service'),
+      trimmed.replace(/^local\//i, 'local:').replace(/$/, ':service'),
+    ]);
+
+    for (const candidate of directVariants) {
+      if (!candidate) continue;
+      const clean = candidate.trim();
+      normalized.add(clean);
+      normalized.add(clean.toLowerCase());
+      normalized.add(clean.replace(/:service$/i, ''));
+      normalized.add(clean.replace(/:service$/i, '').toLowerCase());
+    }
 
     const slashSegment = trimmed.split('/').filter(Boolean).at(-1) ?? trimmed;
-    normalized.add(slashSegment.replace(/:service$/i, ''));
-
     const colonSegment = trimmed.split(':').filter(Boolean).at(-1) ?? trimmed;
-    normalized.add(colonSegment.replace(/:service$/i, ''));
+    [slashSegment, colonSegment].forEach((segment) => {
+      const clean = segment.replace(/:service$/i, '').trim();
+      if (!clean) return;
+      normalized.add(clean);
+      normalized.add(clean.toLowerCase());
+      normalized.add(`local:${clean}:service`);
+      normalized.add(`local:${clean.toLowerCase()}:service`);
+      normalized.add(`github:${clean}:service`);
+      normalized.add(`github:${clean.toLowerCase()}:service`);
+    });
 
     if (trimmed.includes('/')) {
       const repoName = trimmed.split('/').filter(Boolean).at(-1) ?? trimmed;
-      normalized.add(repoName.replace(/:service$/i, ''));
+      const clean = repoName.replace(/:service$/i, '').trim();
+      if (clean) {
+        normalized.add(clean);
+        normalized.add(clean.toLowerCase());
+        normalized.add(`local:${clean}:service`);
+        normalized.add(`local:${clean.toLowerCase()}:service`);
+      }
     }
 
     if (trimmed.includes(':')) {
       const serviceName = trimmed.split(':').filter(Boolean).at(-1) ?? trimmed;
-      if (serviceName !== 'service') normalized.add(serviceName.replace(/:service$/i, ''));
+      if (serviceName !== 'service') {
+        const clean = serviceName.replace(/:service$/i, '').trim();
+        if (clean) {
+          normalized.add(clean);
+          normalized.add(clean.toLowerCase());
+        }
+      }
     }
   }
 
@@ -132,44 +168,120 @@ servicesRouter.get('/health/trend', async (_req: Request, res: Response, next: N
   } catch (err) { next(err); }
 });
 
-servicesRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+servicesRouter.get('/*/ownership', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const lookupIds = buildServiceLookupCandidates(req.params.id ?? '');
+    const servicePath = decodeURIComponent(String((req.params as any)[0] ?? '')).trim();
+    const lookupId = servicePath || req.path.replace(/^\/api\/v1\/services\//, '').replace(/\/ownership$/, '');
+    const lookupIds = buildServiceLookupCandidates(lookupId);
     const rows = await runQuery(`
       MATCH (s:Service)
-      WHERE s.id IN $ids OR s.name = $name OR s.name = $slug
-      WITH s
-      WHERE ${SERVICE_ONLY_FILTER}
-      OPTIONAL MATCH (s)<-[:OWNS]-(owner)
-      OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
-      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
-      OPTIONAL MATCH (upstream)-[:DEPENDS_ON]->(s)
-      WHERE coalesce(upstream.service_type, 'service') <> 'dependency' AND coalesce(upstream.is_dependency, false) = false
-      RETURN s,
-             collect(DISTINCT owner) AS owners,
-             collect(DISTINCT dep)   AS downstream,
-             collect(DISTINCT upstream) AS upstream
-    `, {
-      ids: lookupIds,
-      name: lookupIds[0] ?? '',
-      slug: lookupIds[lookupIds.length - 1] ?? '',
-    });
-    if (!rows.length) { res.status(404).json({ error: 'Service not found' }); return; }
-    res.json(rows[0]);
-  } catch (err) { next(err); }
-});
-
-servicesRouter.get('/:id/ownership', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const rows = await runQuery(`
-      MATCH (s:Service {id: $id})
+      WHERE s.id IN $ids OR toLower(s.name) = toLower($name) OR toLower(s.name) = toLower($slug)
       OPTIONAL MATCH (s)<-[o:OWNS]-(owner)
       RETURN s.name AS service,
              owner,
              o.confidence_score AS confidence,
              o.evidence_sources AS evidence
-    `, { id: req.params.id });
+    `, {
+      ids: lookupIds,
+      name: lookupIds[0] ?? '',
+      slug: lookupIds[lookupIds.length - 1] ?? '',
+    });
     res.json(rows);
+  } catch (err) { next(err); }
+});
+
+servicesRouter.post('/*/ownership', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const servicePath = decodeURIComponent(String((req.params as any)[0] ?? '')).trim();
+    const lookupId = servicePath || req.path.replace(/^\/api\/v1\/services\//, '').replace(/\/ownership$/, '');
+    const lookupIds = buildServiceLookupCandidates(lookupId);
+    const ownerName = String(req.body?.owner_name ?? req.body?.name ?? '').trim();
+    const ownerEmail = String(req.body?.owner_email ?? req.body?.email ?? '').trim();
+    const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.map(String) : ['Manual assignment'];
+    const confidence = Number.isFinite(Number(req.body?.confidence)) ? Math.max(0, Math.min(100, Number(req.body.confidence))) : 70;
+    if (!ownerName) { res.status(400).json({ error: 'owner_name is required' }); return; }
+
+    const ownerKey = `manual:${ownerName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+    const rows = await runQuery(`
+      MATCH (s:Service)
+      WHERE s.id IN $ids OR toLower(s.name) = toLower($name) OR toLower(s.name) = toLower($slug)
+      WITH s
+      MERGE (e:Engineer {id: $ownerKey})
+      SET e.name = $ownerName,
+          e.email = coalesce($ownerEmail, e.email)
+      MERGE (e)-[o:OWNS]->(s)
+      SET o.confidence_score = $confidence,
+          o.evidence_sources = $evidence
+      RETURN s.name AS service, e.name AS owner, o.confidence_score AS confidence, o.evidence_sources AS evidence
+    `, {
+      ids: lookupIds,
+      name: lookupIds[0] ?? '',
+      slug: lookupIds[lookupIds.length - 1] ?? '',
+      ownerKey,
+      ownerName,
+      ownerEmail: ownerEmail || null,
+      confidence,
+      evidence,
+    });
+    res.json(rows[0] ?? { service: lookupId, owner: ownerName, confidence, evidence });
+  } catch (err) { next(err); }
+});
+
+servicesRouter.patch('/*/ownership/:ownerId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const servicePath = decodeURIComponent(String((req.params as any)[0] ?? '')).trim();
+    const lookupId = servicePath || req.path.replace(/^\/api\/v1\/services\//, '').replace(/\/ownership\/.+$/, '');
+    const lookupIds = buildServiceLookupCandidates(lookupId);
+    const ownerId = String(req.params.ownerId ?? '').trim();
+    const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.map(String) : ['Manual assignment'];
+    const confidence = Number.isFinite(Number(req.body?.confidence)) ? Math.max(0, Math.min(100, Number(req.body.confidence))) : 70;
+    if (!ownerId) { res.status(400).json({ error: 'ownerId is required' }); return; }
+
+    const rows = await runQuery(`
+      MATCH (s:Service)
+      WHERE s.id IN $ids OR toLower(s.name) = toLower($name) OR toLower(s.name) = toLower($slug)
+      WITH s
+      MATCH (e {id: $ownerId})-[o:OWNS]->(s)
+      SET o.confidence_score = $confidence,
+          o.evidence_sources = $evidence
+      RETURN s.name AS service, e.name AS owner, o.confidence_score AS confidence, o.evidence_sources AS evidence
+    `, {
+      ids: lookupIds,
+      name: lookupIds[0] ?? '',
+      slug: lookupIds[lookupIds.length - 1] ?? '',
+      ownerId,
+      confidence,
+      evidence,
+    });
+    if (!rows.length) { res.status(404).json({ error: 'Ownership mapping not found' }); return; }
+    res.json(rows[0]);
+  } catch (err) { next(err); }
+});
+
+servicesRouter.delete('/*/ownership/:ownerId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const servicePath = decodeURIComponent(String((req.params as any)[0] ?? '')).trim();
+    const lookupId = servicePath || req.path.replace(/^\/api\/v1\/services\//, '').replace(/\/ownership\/.+$/, '');
+    const lookupIds = buildServiceLookupCandidates(lookupId);
+    const ownerId = String(req.params.ownerId ?? '').trim();
+    if (!ownerId) { res.status(400).json({ error: 'ownerId is required' }); return; }
+
+    const rows = await runQuery(`
+      MATCH (s:Service)
+      WHERE s.id IN $ids OR toLower(s.name) = toLower($name) OR toLower(s.name) = toLower($slug)
+      WITH s
+      MATCH (e)-[o:OWNS]->(s)
+      WHERE e.id = $ownerId
+      DELETE o
+      RETURN count(o) AS deleted
+    `, {
+      ids: lookupIds,
+      name: lookupIds[0] ?? '',
+      slug: lookupIds[lookupIds.length - 1] ?? '',
+      ownerId,
+    });
+    res.json({ deleted: Number(rows[0]?.deleted ?? 0) });
   } catch (err) { next(err); }
 });
 
@@ -226,6 +338,34 @@ servicesRouter.get('/:id/health', async (req: Request, res: Response, next: Next
       RETURN s.health_score AS overall, s.name AS name
     `, { id: req.params.id });
     if (!rows.length) { res.status(404).json({ error: 'Not found' }); return; }
+    res.json(rows[0]);
+  } catch (err) { next(err); }
+});
+
+servicesRouter.get('/:id(*)', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const lookupId = decodeURIComponent(String(req.params.id ?? '')).trim();
+    const lookupIds = buildServiceLookupCandidates(lookupId);
+    const rows = await runQuery(`
+      MATCH (s:Service)
+      WHERE s.id IN $ids OR toLower(s.name) = toLower($name) OR toLower(s.name) = toLower($slug)
+      WITH s
+      WHERE ${SERVICE_ONLY_FILTER}
+      OPTIONAL MATCH (s)<-[:OWNS]-(owner)
+      OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
+      OPTIONAL MATCH (upstream)-[:DEPENDS_ON]->(s)
+      WHERE coalesce(upstream.service_type, 'service') <> 'dependency' AND coalesce(upstream.is_dependency, false) = false
+      RETURN s,
+             collect(DISTINCT owner) AS owners,
+             collect(DISTINCT dep)   AS downstream,
+             collect(DISTINCT upstream) AS upstream
+    `, {
+      ids: lookupIds,
+      name: lookupIds[0] ?? '',
+      slug: lookupIds[lookupIds.length - 1] ?? '',
+    });
+    if (!rows.length) { res.status(404).json({ error: 'Service not found' }); return; }
     res.json(rows[0]);
   } catch (err) { next(err); }
 });

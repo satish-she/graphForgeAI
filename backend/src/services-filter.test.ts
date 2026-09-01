@@ -27,4 +27,12 @@ describe('buildServiceFilters', () => {
     expect(ids).toContain('sshewale/5-years-of-love');
     expect(ids).toContain('5-years-of-love');
   });
+
+  it('normalizes lowercase local service names from the browser route', () => {
+    const ids = buildServiceLookupCandidates('local/QCManage');
+
+    expect(ids).toContain('local/QCManage');
+    expect(ids).toContain('QCManage');
+    expect(ids).toContain('qcmanage');
+  });
 });

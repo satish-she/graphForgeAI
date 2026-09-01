@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { getArchitectureRisks, getServices } from '../lib/api';
+import { getArchitectureRisks, getServices, serviceRoutePath } from '../lib/api';
 
 function RiskPill({ value }: Readonly<{ value: string }>) {
   const normalized = value.toLowerCase();
@@ -79,7 +79,7 @@ export default function ImpactAnalysis() {
             {criticalServices.length > 0 ? criticalServices.slice(0, 6).map((svc: any) => (
               <div key={String(svc.id ?? svc.name ?? 'service')} className="flex items-center justify-between rounded-xl border border-white/5 bg-slate-900/60 px-3 py-3">
                 <div>
-                  <Link to={`/services/${encodeURIComponent(svc.id ?? svc.name)}`} className="text-sm font-medium text-blue-300 hover:underline">
+                  <Link to={serviceRoutePath(svc.id ?? svc.name)} className="text-sm font-medium text-blue-300 hover:underline">
                     {svc.name}
                   </Link>
                   <div className="mt-1 text-xs text-slate-400">Health {svc.health_score ?? '—'} · Bus factor {svc.bus_factor_score ?? '—'}</div>

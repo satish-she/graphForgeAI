@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
-import { getDashboard, getArchitectureRisks, getServices, getHealthTrend } from '../lib/api';
+import { getDashboard, getArchitectureRisks, getServices, getHealthTrend, serviceRoutePath } from '../lib/api';
 import { healthGrade, gradeBgClass, gradeColorClass } from '../lib/health';
 
 interface QuickWin {
@@ -292,7 +292,7 @@ export default function Dashboard() {
                   return (
                     <tr key={s.id} className="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
                       <td className="px-4 py-2">
-                        <Link to={`/services/${encodeURIComponent(s.id ?? s.name)}`} className="text-blue-400 hover:underline">
+                        <Link to={serviceRoutePath(s.id ?? s.name)} className="text-blue-400 hover:underline">
                           {s.name}
                         </Link>
                       </td>

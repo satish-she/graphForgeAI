@@ -115,7 +115,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/services" element={<ServiceExplorer />} />
-              <Route path="/services/:id" element={<ServiceDetail />} />
+              <Route path="/services/*" element={<ServiceDetail />} />
               <Route path="/graph" element={<GraphExplorer />} />
               <Route path="/chat" element={<AIAssistant />} />
               <Route path="/impact" element={<ImpactAnalysis />} />

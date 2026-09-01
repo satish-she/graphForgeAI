@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getServices } from '../lib/api';
+import { getServices, serviceRoutePath } from '../lib/api';
 import { healthGrade, gradeColorClass } from '../lib/health';
 
 type SortDir = 'asc' | 'desc' | null;
@@ -138,7 +138,7 @@ export default function ServiceExplorer() {
                 return (
                   <tr key={s.id} className="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
                     <td className="px-4 py-3">
-                      <Link to={`/services/${encodeURIComponent(String(s.id ?? ''))}`} className="text-blue-400 hover:underline">
+                      <Link to={serviceRoutePath(s.id)} className="text-blue-400 hover:underline">
                         {s.name}
                       </Link>
                     </td>

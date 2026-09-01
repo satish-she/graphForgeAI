@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { getArchitectureRisks } from '../lib/api';
+import { getArchitectureRisks, serviceRoutePath } from '../lib/api';
 
 function GraphLink({ id }: Readonly<{ id: string }>) {
   return (
@@ -80,7 +80,7 @@ export default function Architecture() {
           <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
             <div className="flex items-center">
               <Link
-                to={`/services/${encodeURIComponent(s.id ?? s.name)}`}
+                to={serviceRoutePath(s.id ?? s.name)}
                 className="text-sm text-yellow-300 hover:underline"
               >
                 {s.name}
@@ -99,7 +99,7 @@ export default function Architecture() {
           <div key={String(s.id ?? s.name ?? Math.random().toString(36).slice(2))} className="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0">
             <div className="flex items-center">
               <Link
-                to={`/services/${encodeURIComponent(s.id ?? s.name)}`}
+                to={serviceRoutePath(s.id ?? s.name)}
                 className="text-sm text-red-300 hover:underline"
               >
                 {s.name}

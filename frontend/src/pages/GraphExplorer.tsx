@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import CytoscapeComponent from 'react-cytoscapejs';
-import { getServices, getServiceDeps } from '../lib/api';
+import { getServices, getServiceDeps, serviceRoutePath } from '../lib/api';
 
 function normalizeServiceId(value: unknown): string {
   if (value == null) return '';
@@ -131,7 +131,7 @@ export default function GraphExplorer() {
       const node = evt.target;
       const svcId = node.data('serviceId') || node.data('id');
       if (svcId) {
-        navigate(`/services/${encodeURIComponent(svcId)}`);
+        navigate(serviceRoutePath(svcId));
       }
     });
     // If a node is highlighted (from Architecture page), center and zoom to it

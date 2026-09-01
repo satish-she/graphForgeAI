@@ -5,9 +5,23 @@ export const architectureRouter = Router();
 
 const SERVICE_ONLY_FILTER = `coalesce(s.service_type, 'service') <> 'dependency' AND coalesce(s.is_dependency, false) = false`;
 
+// A cycle A->B->C->A is found once per starting node (rotations of the same cycle).
+// Collapse rotations so each distinct cycle is reported only once.
+function dedupeCycleRotations<T extends { cycle: string[] }>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const row of rows) {
+    const key = [...new Set(row.cycle)].sort().join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(row);
+  }
+  return result;
+}
+
 architectureRouter.get('/risks', async (_req, res, next) => {
   try {
-    const circular = await runQuery(`
+    const circularRaw = await runQuery<{ cycle: string[]; length: number }>(`
       MATCH path = (s:Service)-[:DEPENDS_ON*2..10]->(s)
       WHERE ${SERVICE_ONLY_FILTER}
         AND length(path) > 1
@@ -15,6 +29,7 @@ architectureRouter.get('/risks', async (_req, res, next) => {
       RETURN DISTINCT cycle, size(cycle) AS length
       ORDER BY length ASC LIMIT 20
     `);
+    const circular = dedupeCycleRotations(circularRaw);
     const orphans = await runQuery(`
       MATCH (s:Service)
       WHERE ${SERVICE_ONLY_FILTER}
@@ -33,14 +48,14 @@ architectureRouter.get('/risks', async (_req, res, next) => {
 
 architectureRouter.get('/circular-deps', async (_req, res, next) => {
   try {
-    const rows = await runQuery(`
+    const rows = await runQuery<{ cycle: string[]; cycleLength: number }>(`
       MATCH path = (s:Service)-[:DEPENDS_ON*2..10]->(s)
       WHERE ${SERVICE_ONLY_FILTER}
         AND length(path) > 1
       WITH [n IN nodes(path) | n.name] AS cycle, length(path) AS cycleLength
       RETURN DISTINCT cycle, cycleLength ORDER BY cycleLength ASC LIMIT 50
     `);
-    res.json(rows);
+    res.json(dedupeCycleRotations(rows));
   } catch (err) { next(err); }
 });
 

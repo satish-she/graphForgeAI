@@ -307,7 +307,7 @@ servicesRouter.get('/:id/impact', async (req: Request, res: Response, next: Next
   try {
     const rows = await runQuery(`
       MATCH path = (source:Service {id: $id})<-[:DEPENDS_ON*1..5]-(affected)
-      WHERE ${SERVICE_ONLY_FILTER.replace('s.', 'affected.')}
+      WHERE ${SERVICE_ONLY_FILTER.replaceAll('s.', 'affected.')}
         AND (affected:Service OR affected:API)
       WITH affected,
            length(path) AS hops,

@@ -9,6 +9,7 @@ import { pgPool, query } from './lib/postgres';
 import { servicesRouter } from './routes/services';
 import { repositoriesRouter } from './routes/repositories';
 import { architectureRouter } from './routes/architecture';
+import { traceabilityRouter } from './routes/traceability';
 import { aiRouter } from './routes/ai';
 import { connectorsRouter } from './routes/connectors';
 import { adminRouter } from './routes/admin';
@@ -81,6 +82,7 @@ app.get('/api/v1/dashboard', async (_req, res) => {
 app.use('/api/v1/services', authMiddleware, servicesRouter);
 app.use('/api/v1/repositories', authMiddleware, repositoriesRouter);
 app.use('/api/v1/architecture', authMiddleware, architectureRouter);
+app.use('/api/v1/traceability', authMiddleware, traceabilityRouter);
 app.use('/api/v1/ai', authMiddleware, aiRouter);
 app.use('/api/v1/connectors', authMiddleware, connectorsRouter);
 app.use('/api/v1/admin', authMiddleware, adminRouter);

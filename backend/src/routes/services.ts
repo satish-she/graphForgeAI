@@ -5,6 +5,73 @@ import { query as pgQuery } from '../lib/postgres';
 export const servicesRouter = Router();
 
 const MAX_LIMIT = 500;
+export const SERVICE_ONLY_FILTER = `coalesce(s.service_type, 'service') <> 'dependency' AND coalesce(s.is_dependency, false) = false`;
+
+export function buildServiceLookupCandidates(rawId: string): string[] {
+  const id = String(rawId ?? '').trim();
+  if (!id) return [];
+
+  const normalized = new Set<string>();
+  const variants = [id, decodeURIComponent(id).replace(/\+/g, ' ')];
+
+  for (const value of variants) {
+    if (!value) continue;
+
+    const trimmed = value.trim();
+    normalized.add(trimmed);
+    normalized.add(trimmed.replace(/:service$/i, ''));
+    normalized.add(trimmed.replace(/^github:/i, ''));
+    normalized.add(trimmed.replace(/^local:/i, ''));
+    normalized.add(trimmed.replace(/^(github|local):/i, ''));
+    normalized.add(trimmed.replace(/^(github|local):/i, '').replace(/:service$/i, ''));
+
+    const slashSegment = trimmed.split('/').filter(Boolean).at(-1) ?? trimmed;
+    normalized.add(slashSegment.replace(/:service$/i, ''));
+
+    const colonSegment = trimmed.split(':').filter(Boolean).at(-1) ?? trimmed;
+    normalized.add(colonSegment.replace(/:service$/i, ''));
+
+    if (trimmed.includes('/')) {
+      const repoName = trimmed.split('/').filter(Boolean).at(-1) ?? trimmed;
+      normalized.add(repoName.replace(/:service$/i, ''));
+    }
+
+    if (trimmed.includes(':')) {
+      const serviceName = trimmed.split(':').filter(Boolean).at(-1) ?? trimmed;
+      if (serviceName !== 'service') normalized.add(serviceName.replace(/:service$/i, ''));
+    }
+  }
+
+  const unique = Array.from(normalized).filter((value) => value && value.trim() !== 'service');
+  return unique;
+}
+
+export function buildServiceFilters(options: {
+  q?: string;
+  domain?: string;
+  includeDependencies?: boolean;
+} = {}) {
+  const clauses: string[] = [];
+  const params: Record<string, unknown> = {};
+
+  if (!options.includeDependencies) {
+    clauses.push("coalesce(s.service_type, 'service') <> 'dependency' AND coalesce(s.is_dependency, false) = false");
+  }
+
+  const normalizedDomain = (options.domain ?? '').trim();
+  if (normalizedDomain) {
+    clauses.push('s.domain = $domain');
+    params.domain = normalizedDomain;
+  }
+
+  const normalizedQuery = (options.q ?? '').trim();
+  if (normalizedQuery) {
+    clauses.push('toLower(coalesce(s.name, \"\")) CONTAINS toLower($search)');
+    params.search = normalizedQuery;
+  }
+
+  return { clauses, params };
+}
 
 function parsePagination(limitStr: string, offsetStr: string): { limit: number; offset: number } | null {
   const limit = parseInt(limitStr, 10);
@@ -16,20 +83,30 @@ function parsePagination(limitStr: string, offsetStr: string): { limit: number; 
 
 servicesRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { domain, limit: limitStr = '50', offset: offsetStr = '0' } = req.query as Record<string, string>;
+    const {
+      domain,
+      q,
+      limit: limitStr = '50',
+      offset: offsetStr = '0',
+      includeDependencies = 'false',
+    } = req.query as Record<string, string>;
     const pagination = parsePagination(limitStr, offsetStr);
     if (!pagination) {
       res.status(400).json({ error: 'limit must be a positive integer (max 500) and offset must be >= 0' });
       return;
     }
+
     const params: Record<string, unknown> = {
       limit: neo4jInt(pagination.limit),
       offset: neo4jInt(pagination.offset),
     };
+    const includeDeps = String(includeDependencies).toLowerCase() === 'true';
+    const filters = buildServiceFilters({ q, domain, includeDependencies: includeDeps });
+    Object.assign(params, filters.params);
+
     let cypher = `MATCH (s:Service)`;
-    if (domain) {
-      cypher += ` WHERE s.domain = $domain`;
-      params.domain = domain;
+    if (filters.clauses.length) {
+      cypher += ` WHERE ${filters.clauses.join(' AND ')}`;
     }
     cypher += ` RETURN s ORDER BY coalesce(s.health_score, 50) ASC SKIP $offset LIMIT $limit`;
     const services = await runQuery<{ s: Record<string, unknown> }>(cypher, params);
@@ -57,16 +134,26 @@ servicesRouter.get('/health/trend', async (_req: Request, res: Response, next: N
 
 servicesRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const lookupIds = buildServiceLookupCandidates(req.params.id ?? '');
     const rows = await runQuery(`
-      MATCH (s:Service {id: $id})
+      MATCH (s:Service)
+      WHERE s.id IN $ids OR s.name = $name OR s.name = $slug
+      WITH s
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)<-[:OWNS]-(owner)
       OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
       OPTIONAL MATCH (upstream)-[:DEPENDS_ON]->(s)
+      WHERE coalesce(upstream.service_type, 'service') <> 'dependency' AND coalesce(upstream.is_dependency, false) = false
       RETURN s,
              collect(DISTINCT owner) AS owners,
              collect(DISTINCT dep)   AS downstream,
              collect(DISTINCT upstream) AS upstream
-    `, { id: req.params.id });
+    `, {
+      ids: lookupIds,
+      name: lookupIds[0] ?? '',
+      slug: lookupIds[lookupIds.length - 1] ?? '',
+    });
     if (!rows.length) { res.status(404).json({ error: 'Service not found' }); return; }
     res.json(rows[0]);
   } catch (err) { next(err); }
@@ -90,7 +177,8 @@ servicesRouter.get('/:id/impact', async (req: Request, res: Response, next: Next
   try {
     const rows = await runQuery(`
       MATCH path = (source:Service {id: $id})<-[:DEPENDS_ON*1..5]-(affected)
-      WHERE affected:Service OR affected:API
+      WHERE ${SERVICE_ONLY_FILTER.replace('s.', 'affected.')}
+        AND (affected:Service OR affected:API)
       WITH affected,
            length(path) AS hops,
            [r IN relationships(path) | r.criticality] AS criticality_chain
@@ -112,8 +200,11 @@ servicesRouter.get('/:id/dependencies', async (req: Request, res: Response, next
   try {
     const rows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)-[d:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
       OPTIONAL MATCH (up)-[u:DEPENDS_ON]->(s)
+      WHERE coalesce(up.service_type, 'service') <> 'dependency' AND coalesce(up.is_dependency, false) = false
       RETURN collect(DISTINCT {node: dep, rel: d}) AS downstream,
              collect(DISTINCT {node: up,  rel: u}) AS upstream
     `, { id: req.params.id });

@@ -15,6 +15,7 @@ function normalizeServiceId(value: unknown): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const stylesheet: any[] = [
   { selector: 'node[type="Service"]',    style: { 'background-color': '#3B82F6', shape: 'roundrectangle', label: 'data(label)', color: '#fff', 'font-size': 10, 'text-valign': 'center', 'text-halign': 'center', 'cursor': 'pointer' } },
+  { selector: 'node[type="Dependency"]', style: { 'background-color': '#8B5CF6', shape: 'ellipse', label: 'data(label)', color: '#fff', 'font-size': 9, 'text-valign': 'center', 'text-halign': 'center', 'cursor': 'pointer', 'border-width': 1, 'border-color': '#C4B5FD' } },
   { selector: 'node[type="API"]',        style: { 'background-color': '#10B981', shape: 'ellipse',         label: 'data(label)', color: '#fff', 'font-size': 10 } },
   { selector: 'node[type="Repository"]', style: { 'background-color': '#8B5CF6', shape: 'diamond',         label: 'data(label)', color: '#fff', 'font-size': 10 } },
   { selector: 'node[type="Team"]',       style: { 'background-color': '#F59E0B', shape: 'hexagon',         label: 'data(label)', 'font-size': 10 } },
@@ -43,9 +44,13 @@ export default function GraphExplorer() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cyRef = useRef<any>(null);
 
+  const [nodeCategoryFilter, setNodeCategoryFilter] = useState<'service' | 'dependency' | 'all'>('service');
+
   const { data: servicesData, isLoading } = useQuery({
-    queryKey: ['services'],
-    queryFn: () => getServices(),
+    queryKey: ['services', nodeCategoryFilter],
+    queryFn: () => getServices({
+      includeDependencies: nodeCategoryFilter === 'all' || nodeCategoryFilter === 'dependency' ? 'true' : 'false',
+    }),
   });
 
   const services: Record<string, unknown>[] = servicesData?.data ?? [];
@@ -53,18 +58,26 @@ export default function GraphExplorer() {
   const { data: graphElements } = useQuery({
     queryKey: ['graph-edges', services.map((s) => normalizeServiceId(s.id)).join(',')],
     queryFn: async () => {
-      const nodes = services.map((s) => {
-        const serviceId = normalizeServiceId(s.id);
-        return {
-          data: {
-            id: serviceId,
-            label: String(s.name ?? serviceId),
-            type: 'Service',
-            serviceId,
-          },
-          classes: highlightId && serviceId === highlightId ? 'highlighted' : '',
-        };
-      }).filter((el) => el.data.id);
+      const nodes = services
+        .filter((s) => {
+          const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
+          if (nodeCategoryFilter === 'service') return !isDependency;
+          if (nodeCategoryFilter === 'dependency') return isDependency;
+          return true;
+        })
+        .map((s) => {
+          const serviceId = normalizeServiceId(s.id);
+          const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
+          return {
+            data: {
+              id: serviceId,
+              label: String(s.name ?? serviceId),
+              type: isDependency ? 'Dependency' : 'Service',
+              serviceId,
+            },
+            classes: highlightId && serviceId === highlightId ? 'highlighted' : '',
+          };
+        }).filter((el) => el.data.id);
 
       const depResults = await Promise.allSettled(
         services.map((s) => getServiceDeps(normalizeServiceId(s.id)))
@@ -94,13 +107,22 @@ export default function GraphExplorer() {
     enabled: services.length > 0,
   });
 
-  const elements = graphElements ?? services.map((s) => {
-    const serviceId = normalizeServiceId(s.id);
-    return {
-      data: { id: serviceId, label: String(s.name ?? serviceId), type: 'Service', serviceId },
-      classes: highlightId && serviceId === highlightId ? 'highlighted' : '',
-    };
-  }).filter((el) => el.data.id);
+  const elements = (graphElements ?? services
+    .filter((s) => {
+      const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
+      if (nodeCategoryFilter === 'service') return !isDependency;
+      if (nodeCategoryFilter === 'dependency') return isDependency;
+      return true;
+    })
+    .map((s) => {
+      const serviceId = normalizeServiceId(s.id);
+      const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
+      return {
+        data: { id: serviceId, label: String(s.name ?? serviceId), type: isDependency ? 'Dependency' : 'Service', serviceId },
+        classes: highlightId && serviceId === highlightId ? 'highlighted' : '',
+      };
+    })
+  ).filter((el) => el.data.id);
 
   // F17: tap handler — navigate to ServiceDetail on node click
   const handleCyInit = useCallback((cy: any) => {
@@ -167,20 +189,30 @@ export default function GraphExplorer() {
           </button>
         </div>
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 flex-wrap">
         <input
           value={nodeSearch}
           onChange={(e) => setNodeSearch(e.target.value)}
           placeholder="Search services in graph..."
           className="w-56 bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
         />
+        <select
+          value={nodeCategoryFilter}
+          onChange={(e) => setNodeCategoryFilter(e.target.value as 'service' | 'dependency' | 'all')}
+          className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500"
+        >
+          <option value="service">Services</option>
+          <option value="dependency">Dependencies</option>
+          <option value="all">All categories</option>
+        </select>
         {nodeSearch && (
           <button type="button" onClick={() => setNodeSearch('')} className="text-xs text-gray-500 hover:text-gray-300">
             ✕ Clear
           </button>
         )}
-        <div className="flex items-center gap-4 text-xs text-gray-500 ml-auto">
+        <div className="flex items-center gap-4 text-xs text-gray-500 ml-auto flex-wrap">
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-500 inline-block" /> Service <span className="text-gray-600">(click to open)</span></span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-violet-500 inline-block" /> Dependency</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-orange-500 inline-block" /> Highlighted</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-red-500 inline-block" /> High</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-yellow-500 inline-block" /> Medium</span>

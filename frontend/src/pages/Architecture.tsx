@@ -60,7 +60,10 @@ export default function Architecture() {
 
   return (
     <div className="p-8 space-y-6">
-      <h2 className="text-2xl font-semibold">Architecture Intelligence</h2>
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="text-2xl font-semibold">Architecture Intelligence</h2>
+        <span className="text-xs text-blue-300 bg-blue-950 border border-blue-800 rounded-full px-2.5 py-1">Service view only</span>
+      </div>
 
       <Section title={`Circular Dependencies (${data?.circularDependencies?.length ?? 0})`} danger>
         {(data?.circularDependencies ?? []).map((c: any) => (

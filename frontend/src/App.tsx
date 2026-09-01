@@ -7,6 +7,8 @@ import GraphExplorer from './pages/GraphExplorer';
 import AIAssistant from './pages/AIAssistant';
 import ImpactAnalysis from './pages/ImpactAnalysis';
 import Architecture from './pages/Architecture';
+import Traceability from './pages/Traceability';
+import ConnectorsAdmin from './pages/ConnectorsAdmin';
 import Admin from './pages/Admin';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -17,7 +19,9 @@ const NAV_ITEMS = [
   { to: '/chat', label: 'AI Assistant', icon: '◐' },
   { to: '/impact', label: 'Impact Analysis', icon: '✦' },
   { to: '/architecture', label: 'Architecture', icon: '⬡' },
-  { to: '/admin', label: 'Admin', icon: '⚙' },
+  { to: '/traceability', label: 'Traceability', icon: '↳' },
+  { to: '/connectors', label: 'Connectors', icon: '⚙' },
+  { to: '/admin', label: 'Admin', icon: '▣' },
 ];
 
 function GlobalLoadingBar() {
@@ -116,6 +120,8 @@ export default function App() {
               <Route path="/chat" element={<AIAssistant />} />
               <Route path="/impact" element={<ImpactAnalysis />} />
               <Route path="/architecture" element={<Architecture />} />
+              <Route path="/traceability" element={<Traceability />} />
+              <Route path="/connectors" element={<ConnectorsAdmin />} />
               <Route path="/admin" element={<Admin />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

@@ -86,6 +86,18 @@ def _get_embedding(text: str) -> list[float] | None:
 # Ownership confidence score (P0-5, DECISIONS.md D-05)
 # ---------------------------------------------------------------------------
 
+def build_ownership_signal(*, commit_match: bool, pr_match: bool, has_codeowners: bool) -> tuple[list[str], int]:
+    """Return evidence list and confidence score for a service-owner relationship."""
+    evidence: list[str] = []
+    if has_codeowners:
+        evidence.append(EVIDENCE_CODEOWNERS)
+    if commit_match:
+        evidence.append(EVIDENCE_COMMIT_HISTORY)
+    if pr_match:
+        evidence.append(EVIDENCE_PR_REVIEW)
+    return evidence, _compute_confidence(evidence, commit_match=commit_match, pr_match=pr_match)
+
+
 def _compute_confidence(evidence_sources: list[str], commit_match: bool, pr_match: bool) -> int:
     """
     Compute OWNS relationship confidence score from available evidence signals.
@@ -362,6 +374,8 @@ class GraphWriter:
                 logger.warning("Write failed [%s]: %s", entity.type, e)
 
     def _write_repository(self, d: dict) -> None:
+        repo_id = d.get("id")
+        svc_id = f"{repo_id}:service" if repo_id else None
         with self.driver.session() as s:
             s.run(
                 """
@@ -374,7 +388,7 @@ class GraphWriter:
                     r.last_commit_at = $last_commit_at,
                     r.sync_at = datetime()
                 """,
-                id=d.get("id"),
+                id=repo_id,
                 name=d.get("name"),
                 full_name=d.get("full_name"),
                 url=d.get("url"),
@@ -382,6 +396,28 @@ class GraphWriter:
                 visibility=d.get("visibility"),
                 last_commit_at=d.get("last_commit_at"),
             )
+            if svc_id:
+                s.run(
+                    """
+                    MATCH (r:Repository {id: $repo_id})
+                    MERGE (svc:Service {id: $svc_id})
+                    SET svc.name = $name,
+                        svc.domain = $domain,
+                        svc.language = $language,
+                        svc.visibility = $visibility,
+                        svc.source = 'github',
+                        svc.service_type = 'service',
+                        svc.is_dependency = false,
+                        svc.health_score = coalesce(svc.health_score, 50)
+                    MERGE (svc)-[:MAPS_TO_REPOSITORY]->(r)
+                    """,
+                    repo_id=repo_id,
+                    svc_id=svc_id,
+                    name=d.get("name"),
+                    domain=(d.get("full_name") or "").split("/", 1)[0] if d.get("full_name") else "github",
+                    language=d.get("language"),
+                    visibility=d.get("visibility"),
+                )
 
     def _write_engineer(self, d: dict) -> None:
         with self.driver.session() as s:
@@ -399,6 +435,8 @@ class GraphWriter:
             )
 
     def _write_commit(self, d: dict) -> None:
+        repo_id = d.get("repository_id")
+        svc_id = f"{repo_id}:service" if repo_id else None
         with self.driver.session() as s:
             s.run(
                 """
@@ -411,7 +449,7 @@ class GraphWriter:
                 sha=d.get("sha"),
                 message=d.get("message"),
                 timestamp=d.get("timestamp"),
-                repo_id=d.get("repository_id"),
+                repo_id=repo_id,
             )
             # P1-2: AUTHORED edge — drives WORKS_ON derivation and bus factor scoring
             author_id = d.get("author_id")
@@ -425,6 +463,21 @@ class GraphWriter:
                     sha=d.get("sha"),
                     author_id=author_id,
                 )
+                if svc_id:
+                    evidence, confidence = build_ownership_signal(commit_match=True, pr_match=False, has_codeowners=False)
+                    s.run(
+                        """
+                        MATCH (e:Engineer {id: $author_id})
+                        MATCH (svc:Service {id: $svc_id})
+                        MERGE (e)-[o:OWNS]->(svc)
+                        SET o.evidence_sources = $evidence,
+                            o.confidence_score = $confidence
+                        """,
+                        author_id=author_id,
+                        svc_id=svc_id,
+                        evidence=evidence,
+                        confidence=confidence,
+                    )
 
     def _write_pull_request(self, d: dict) -> None:
         with self.driver.session() as s:
@@ -446,6 +499,7 @@ class GraphWriter:
         repo_id = d.get("repository_id")
         if not (reviewer_id and pr_id and repo_id):
             return
+        svc_id = f"{repo_id}:service"
         with self.driver.session() as s:
             s.run(
                 """
@@ -457,6 +511,20 @@ class GraphWriter:
                 reviewer_id=reviewer_id,
                 pr_id=pr_id,
                 state=d.get("state", ""),
+            )
+            evidence, confidence = build_ownership_signal(commit_match=False, pr_match=True, has_codeowners=False)
+            s.run(
+                """
+                MATCH (e:Engineer {id: $reviewer_id})
+                MATCH (svc:Service {id: $svc_id})
+                MERGE (e)-[o:OWNS]->(svc)
+                SET o.evidence_sources = $evidence,
+                    o.confidence_score = $confidence
+                """,
+                reviewer_id=reviewer_id,
+                svc_id=svc_id,
+                evidence=evidence,
+                confidence=confidence,
             )
             # Add pr_review evidence and boost confidence if engineer already OWNS the repo
             s.run(
@@ -527,13 +595,19 @@ class GraphWriter:
                     s.run(
                         """
                         MERGE (r:Repository {id: $repo_id})
+                        MERGE (svc:Service {id: $svc_id})
                         MERGE (e:Engineer {id: $owner_id})
                         SET e.name = $owner_name
                         MERGE (e)-[o:OWNS]->(r)
                         SET o.evidence_sources = $evidence,
                             o.confidence_score  = $confidence
+                        WITH e, svc
+                        MERGE (e)-[os:OWNS]->(svc)
+                        SET os.evidence_sources = $evidence,
+                            os.confidence_score  = $confidence
                         """,
                         repo_id=repo_id,
+                        svc_id=svc_id,
                         owner_id=owner_id,
                         owner_name=clean_owner,
                         evidence=evidence,
@@ -595,7 +669,10 @@ class GraphWriter:
             s.run(
                 """
                 MERGE (svc:Service {id: $id})
-                SET svc.name = $name, svc.domain = $project
+                SET svc.name = $name,
+                    svc.domain = $project,
+                    svc.service_type = 'service',
+                    svc.is_dependency = false
                 """,
                 id=svc_id,
                 name=name,
@@ -607,7 +684,11 @@ class GraphWriter:
                     """
                     MERGE (src:Service {id: $src_id})
                     MERGE (dep:Service {id: $dep_id})
-                    ON CREATE SET dep.name = $dep_name
+                    SET dep.name = $dep_name,
+                        dep.service_type = 'dependency',
+                        dep.is_dependency = true,
+                        dep.category = 'package',
+                        dep.source = 'package.json'
                     MERGE (src)-[r:DEPENDS_ON]->(dep)
                     SET r.criticality = $criticality, r.source = 'package.json'
                     """,
@@ -680,8 +761,7 @@ class GraphWriter:
             s.run(
                 """
                 MATCH (e:Engineer)-[:AUTHORED]->(c:Commit)-[:IN_REPOSITORY]->(r:Repository)
-                MATCH (svc:Service)
-                WHERE svc.domain = r.name OR svc.id CONTAINS r.name
+                MATCH (svc:Service)-[:MAPS_TO_REPOSITORY]->(r)
                 MERGE (e)-[:WORKS_ON]->(svc)
                 """
             )

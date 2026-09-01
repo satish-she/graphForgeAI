@@ -166,7 +166,7 @@ export default function ServiceDetail() {
               <div className="space-y-1">
                 {downstream.map((d: any, i: number) => (
                   <div key={i} className="flex items-center justify-between">
-                    <Link to={`/services/${encodeURIComponent(d.id ?? d.name)}`} className="text-sm text-blue-400 hover:underline">
+                    <Link to={`/services/${encodeURIComponent(String(d.id ?? d.name ?? ''))}`} className="text-sm text-blue-400 hover:underline">
                       {d.name}
                     </Link>
                     {d.criticality && (
@@ -185,7 +185,7 @@ export default function ServiceDetail() {
               <h3 className="text-sm font-medium text-gray-400 mb-2">Used by ({upstream.length})</h3>
               <div className="space-y-1">
                 {upstream.map((u: any, i: number) => (
-                  <Link key={i} to={`/services/${encodeURIComponent(u.id ?? u.name)}`} className="block text-sm text-blue-400 hover:underline">
+                  <Link key={i} to={`/services/${encodeURIComponent(String(u.id ?? u.name ?? ''))}`} className="block text-sm text-blue-400 hover:underline">
                     {u.name}
                   </Link>
                 ))}

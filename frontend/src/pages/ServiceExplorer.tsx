@@ -9,21 +9,34 @@ type SortDir = 'asc' | 'desc' | null;
 export default function ServiceExplorer() {
   const [search, setSearch] = useState('');
   const [domainFilter, setDomainFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'service' | 'dependency'>('service');
   const [healthSort, setHealthSort] = useState<SortDir>(null);
   const [searchParams] = useSearchParams();
   const ownerFilter = searchParams.get('owner') ?? '';
-  const { data, isLoading, isError } = useQuery({ queryKey: ['services'], queryFn: () => getServices() });
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['services', search, domainFilter, categoryFilter],
+    queryFn: () => {
+      const params: Record<string, string> = {
+        includeDependencies: categoryFilter === 'all' || categoryFilter === 'dependency' ? 'true' : 'false',
+      };
+      if (search) params.q = search;
+      if (domainFilter) params.domain = domainFilter;
+      return getServices(params);
+    },
+  });
 
   const allServices: any[] = data?.data ?? [];
   const domains = [...new Set(allServices.map((s) => s.domain).filter(Boolean))].sort();
 
   const filtered = allServices.filter((s: any) => {
-    const matchesSearch = s.name?.toLowerCase().includes(search.toLowerCase());
+    const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
+    const matchesCategory = categoryFilter === 'all' || (categoryFilter === 'dependency' ? isDependency : !isDependency);
+    const matchesSearch = !search || s.name?.toLowerCase().includes(search.toLowerCase());
     const matchesDomain = !domainFilter || s.domain === domainFilter;
     const matchesOwner = !ownerFilter || (s.owners ?? []).some(
       (o: any) => (o.name ?? '').toLowerCase() === ownerFilter.toLowerCase()
     );
-    return matchesSearch && matchesDomain && matchesOwner;
+    return matchesCategory && matchesSearch && matchesDomain && matchesOwner;
   });
 
   const sorted = healthSort
@@ -57,6 +70,15 @@ export default function ServiceExplorer() {
           placeholder="Search services..."
           className="w-64 bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
         />
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value as 'all' | 'service' | 'dependency')}
+          className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+        >
+          <option value="service">User/org services</option>
+          <option value="dependency">Package dependencies</option>
+          <option value="all">All categories</option>
+        </select>
         {domains.length > 0 && (
           <select
             value={domainFilter}
@@ -98,6 +120,7 @@ export default function ServiceExplorer() {
             <thead className="bg-gray-800">
               <tr>
                 <th className="px-4 py-3 text-left text-gray-400">Name</th>
+                <th className="px-4 py-3 text-left text-gray-400">Category</th>
                 <th className="px-4 py-3 text-left text-gray-400">Domain</th>
                 <th
                   className="px-4 py-3 text-left text-gray-400 cursor-pointer select-none hover:text-white transition-colors"
@@ -110,23 +133,31 @@ export default function ServiceExplorer() {
               </tr>
             </thead>
             <tbody>
-              {sorted.map((s: any) => (
-                <tr key={s.id} className="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
-                  <td className="px-4 py-3">
-                    <Link to={`/services/${encodeURIComponent(s.id)}`} className="text-blue-400 hover:underline">
-                      {s.name}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3 text-gray-400">{s.domain ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    <HealthBadge score={s.health_score} />
-                  </td>
-                  <td className="px-4 py-3 text-gray-400">{s.language ?? '—'}</td>
-                </tr>
-              ))}
+              {sorted.map((s: any) => {
+                const isDependency = String(s.service_type ?? (s.is_dependency ? 'dependency' : 'service')).toLowerCase() === 'dependency';
+                return (
+                  <tr key={s.id} className="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
+                    <td className="px-4 py-3">
+                      <Link to={`/services/${encodeURIComponent(String(s.id ?? ''))}`} className="text-blue-400 hover:underline">
+                        {s.name}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-medium uppercase tracking-wide ${isDependency ? 'bg-violet-950 text-violet-300 border border-violet-800' : 'bg-blue-950 text-blue-300 border border-blue-800'}`}>
+                        {isDependency ? 'Dependency' : 'Service'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-gray-400">{s.domain ?? '—'}</td>
+                    <td className="px-4 py-3">
+                      <HealthBadge score={s.health_score} />
+                    </td>
+                    <td className="px-4 py-3 text-gray-400">{s.language ?? '—'}</td>
+                  </tr>
+                );
+              })}
               {sorted.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-4 py-10 text-center">
+                  <td colSpan={5} className="px-4 py-10 text-center">
                     {search || domainFilter || ownerFilter ? (
                       <div className="flex flex-col items-center gap-2 text-gray-500">
                         <svg width="36" height="36" viewBox="0 0 36 36" fill="none">

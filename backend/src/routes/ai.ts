@@ -18,6 +18,8 @@ import {
 
 export const aiRouter = Router();
 
+export const SERVICE_ONLY_FILTER = `coalesce(s.service_type, 'service') <> 'dependency' AND coalesce(s.is_dependency, false) = false`;
+
 const querySchema = z.object({
   query: z.string().min(1).max(MAX_QUERY_LENGTH),
   session_id: z.string().optional(),
@@ -75,7 +77,9 @@ async function detectIntent(userQuery: string): Promise<QueryIntent> {
 
   // Find the service being asked about
   const allServices = await runQuery<{ id: string; name: string }>(
-    `MATCH (s:Service) RETURN s.id AS id, s.name AS name`
+    `MATCH (s:Service)
+     WHERE ${SERVICE_ONLY_FILTER}
+     RETURN s.id AS id, s.name AS name`
   );
 
   let bestMatch: { id: string; name: string } | null = null;
@@ -110,7 +114,8 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
   if (intent.type === 'impact') {
     const impactRows = await runQuery(`
       MATCH path = (source:Service {id: $id})<-[:DEPENDS_ON*1..5]-(affected)
-      WHERE affected:Service OR affected:API
+      WHERE ${SERVICE_ONLY_FILTER.replace('s.', 'affected.')}
+        AND (affected:Service OR affected:API)
       WITH affected,
            length(path) AS hops,
            [r IN relationships(path) | r.criticality] AS criticality_chain
@@ -127,8 +132,10 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
 
     const sourceRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)<-[:OWNS]-(o)
       OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
       RETURN s, collect(DISTINCT o) AS owners, collect(DISTINCT dep) AS deps
     `, { id: intent.serviceId });
 
@@ -138,6 +145,7 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
   if (intent.type === 'ownership') {
     const ownerRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)<-[o:OWNS]-(owner)
       RETURN s.name AS service,
              collect({ name: owner.name, email: owner.email, confidence: o.confidence_score, evidence: o.evidence_sources }) AS owners
@@ -145,8 +153,10 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
 
     const serviceRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)<-[:OWNS]-(o)
       OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
       RETURN s, collect(DISTINCT o) AS owners, collect(DISTINCT dep) AS deps
     `, { id: intent.serviceId });
 
@@ -156,6 +166,7 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
   if (intent.type === 'health') {
     const healthRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       RETURN s.name AS name,
              s.health_score AS overall,
              s.ownership_score AS ownership,
@@ -167,6 +178,7 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
 
     const serviceRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)<-[:OWNS]-(o)
       RETURN s, collect(DISTINCT o) AS owners
     `, { id: intent.serviceId });
@@ -177,8 +189,11 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
   if (intent.type === 'dependencies') {
     const depRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)-[d:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
       OPTIONAL MATCH (up:Service)-[u:DEPENDS_ON]->(s)
+      WHERE coalesce(up.service_type, 'service') <> 'dependency' AND coalesce(up.is_dependency, false) = false
       RETURN s.name AS name,
              collect(DISTINCT { name: dep.name, criticality: d.criticality }) AS downstream,
              collect(DISTINCT { name: up.name, criticality: u.criticality }) AS upstream
@@ -186,8 +201,10 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
 
     const serviceRows = await runQuery(`
       MATCH (s:Service {id: $id})
+      WHERE ${SERVICE_ONLY_FILTER}
       OPTIONAL MATCH (s)<-[:OWNS]-(o)
       OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
       RETURN s, collect(DISTINCT o) AS owners, collect(DISTINCT dep) AS deps
     `, { id: intent.serviceId });
 
@@ -197,17 +214,24 @@ async function fetchIntentContext(intent: QueryIntent, keywords: string[]) {
   // general: keyword-based service match
   const serviceContext = await runQuery(`
     MATCH (s:Service)
-    WHERE ANY(kw IN $kws WHERE toLower(s.name) CONTAINS toLower(kw)
-                            OR toLower(coalesce(s.domain,'')) CONTAINS toLower(kw))
+    WHERE ${SERVICE_ONLY_FILTER}
+      AND ANY(kw IN $kws WHERE toLower(s.name) CONTAINS toLower(kw)
+                             OR toLower(coalesce(s.domain,'')) CONTAINS toLower(kw))
     OPTIONAL MATCH (s)<-[:OWNS]-(o)
     OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+    WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
     RETURN s, collect(DISTINCT o) AS owners, collect(DISTINCT dep) AS deps
     LIMIT ${DEFAULT_SERVICE_LIMIT}
   `, { kws });
 
   const graphNodes = serviceContext.length > 0
     ? serviceContext
-    : await runQuery(`MATCH (s:Service) OPTIONAL MATCH (s)<-[:OWNS]-(o) OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep) RETURN s, collect(DISTINCT o) AS owners, collect(DISTINCT dep) AS deps LIMIT ${DEFAULT_SERVICE_LIMIT}`);
+    : await runQuery(`MATCH (s:Service)
+      WHERE ${SERVICE_ONLY_FILTER}
+      OPTIONAL MATCH (s)<-[:OWNS]-(o)
+      OPTIONAL MATCH (s)-[:DEPENDS_ON]->(dep)
+      WHERE coalesce(dep.service_type, 'service') <> 'dependency' AND coalesce(dep.is_dependency, false) = false
+      RETURN s, collect(DISTINCT o) AS owners, collect(DISTINCT dep) AS deps LIMIT ${DEFAULT_SERVICE_LIMIT}`);
 
   return { graphNodes, intent };
 }

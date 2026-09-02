@@ -46,7 +46,10 @@ export function normalizeTraceabilityJourney(input: Record<string, any>) {
       url: chain[5].url,
     },
     chain,
-    auditQuery: 'MATCH (feature:WorkItem)-[:NEXT]->(story:WorkItem)-[:MERGES_TO]->(pr:PullRequest)-[:CONTAINS_COMMIT]->(commit:Commit)-[:IN_REPOSITORY]->(repo:Repository)<-[:HAS_RELEASE]-(release:Release) RETURN *;',
+    // Must reflect whatever actually produced this chain (see call sites below) —
+    // showing a Cypher shape that doesn't match reality means pasting it into Neo4j
+    // Browser returns nothing, contradicting the chain on screen.
+    auditQuery: input.auditQuery ?? 'No query available.',
   };
 }
 
@@ -96,6 +99,8 @@ async function fetchPublicRepoTraceability(repoFullName: string) {
       published_at: release.published_at,
       html_url: release.html_url || repo.html_url,
     },
+    // Not a Cypher query — this chain came from live GitHub REST calls, not our graph.
+    auditQuery: `GET ${repoUrl}\nGET ${repoUrl}/releases/latest\nGET ${repoUrl}/pulls?state=closed`,
   });
 }
 
@@ -117,14 +122,18 @@ traceabilityRouter.get('/', async (_req, res, next) => {
       LIMIT 1
     `);
 
-    if (rows.length > 0 && rows[0]?.repo) {
-      const row = rows[0];
-      const repo = row.repo ?? {};
-      const prs = Array.isArray(row.prs) ? row.prs : [];
-      const features = Array.isArray(row.features) ? row.features : [];
-      const releases = Array.isArray(row.releases) ? row.releases : [];
-      const commits = Array.isArray(row.commits) ? row.commits : [];
+    const row = rows[0];
+    const prs = Array.isArray(row?.prs) ? row.prs : [];
+    const features = Array.isArray(row?.features) ? row.features : [];
+    const releases = Array.isArray(row?.releases) ? row.releases : [];
+    const commits = Array.isArray(row?.commits) ? row.commits : [];
+    // A bare Repository node with none of its journey pieces isn't a traceability
+    // chain — fall through to a real public-GitHub example instead of fabricating
+    // placeholder text while still claiming source: 'graph'.
+    const hasJourneyData = prs.length > 0 || features.length > 0 || releases.length > 0 || commits.length > 0;
 
+    if (row?.repo && hasJourneyData) {
+      const repo = row.repo ?? {};
       const feature = features.find((item: any) => /feature/i.test(item.title ?? '')) ?? features[0] ?? {
         title: `Feature: traceability uplift for ${repo.name ?? 'platform'}`,
       };
@@ -149,7 +158,17 @@ traceabilityRouter.get('/', async (_req, res, next) => {
         html_url: repo.url,
       };
 
-      const journey = normalizeTraceabilityJourney({ repo, feature, story, pullRequest, commit, release });
+      // Real, runnable in Neo4j Browser — matches the OPTIONAL MATCH chain above,
+      // scoped to the repo actually shown.
+      const auditQuery = [
+        `MATCH (repo:Repository {id: '${repo.id}'})`,
+        'OPTIONAL MATCH (repo)<-[:IN_REPOSITORY]-(pr:PullRequest)',
+        'OPTIONAL MATCH (repo)<-[:BELONGS_TO]-(feature:WorkItem)',
+        'OPTIONAL MATCH (repo)<-[:HAS_RELEASE]-(release:Release)',
+        'OPTIONAL MATCH (pr)-[:CONTAINS_COMMIT]->(commit:Commit)',
+        'RETURN repo, feature, pr, commit, release;',
+      ].join('\n');
+      const journey = normalizeTraceabilityJourney({ repo, feature, story, pullRequest, commit, release, auditQuery });
       return res.json({ source: 'graph', repo, journey, auditQuery: journey.auditQuery });
     }
 

@@ -33,7 +33,7 @@ export default function Traceability() {
 
   const journey = data?.journey ?? null;
   const repo = data?.repo ?? {};
-  const auditQuery = data?.auditQuery ?? 'MATCH (feature:WorkItem)-[:NEXT]->(story:WorkItem)-[:MERGES_TO]->(pr:PullRequest)-[:CONTAINS_COMMIT]->(commit:Commit)-[:IN_REPOSITORY]->(repo:Repository)<-[:HAS_RELEASE]-(release:Release) RETURN *;';
+  const auditQuery = data?.auditQuery ?? 'No query available.';
 
   if (isLoading) {
     return (
@@ -62,7 +62,9 @@ export default function Traceability() {
     );
   }
 
-  const usingFallback = !journey?.chain;
+  // The backend only reports source: 'graph' when it found a real chain in Neo4j;
+  // otherwise it falls back to a live public GitHub repo (still real data, just not ours).
+  const usingPublicExample = data?.source === 'public-github';
   const steps = journey?.chain ?? [
     { label: 'Feature', title: 'Feature: platform modernization' },
     { label: 'Story', title: 'Story: improve delivery traceability' },
@@ -95,8 +97,8 @@ export default function Traceability() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {usingFallback && <Badge tone="amber">Sample data</Badge>}
-          <Badge tone="blue">GitHub-backed audit trail</Badge>
+          {usingPublicExample && <Badge tone="amber">Public GitHub example</Badge>}
+          <Badge tone="blue">{usingPublicExample ? 'Live GitHub audit trail' : 'Graph-sourced audit trail'}</Badge>
         </div>
       </div>
 
@@ -124,7 +126,13 @@ export default function Traceability() {
                   </div>
                   <span className="text-[10px] uppercase tracking-[0.14em] text-slate-500">{step.label}</span>
                 </div>
-                <p className="text-sm leading-relaxed text-slate-100">{step.title}</p>
+                {step.url ? (
+                  <a href={step.url} target="_blank" rel="noreferrer" className="text-sm leading-relaxed text-blue-300 hover:underline">
+                    {step.title}
+                  </a>
+                ) : (
+                  <p className="text-sm leading-relaxed text-slate-100">{step.title}</p>
+                )}
                 {step.tag && <p className="mt-2 text-[11px] text-slate-400">Tag: {step.tag}</p>}
                 {step.hash && <p className="mt-2 truncate text-[11px] text-slate-400" title={step.hash}>SHA: {step.hash}</p>}
                 {idx < steps.length - 1 && (
@@ -149,7 +157,7 @@ export default function Traceability() {
 
         <Panel className="p-5">
           <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-white">Audit query</h3>
+            <h3 className="text-lg font-semibold text-white">{usingPublicExample ? 'Data source' : 'Audit query'}</h3>
             <button
               type="button"
               onClick={copyQuery}
@@ -159,7 +167,11 @@ export default function Traceability() {
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
-          <p className="mt-1 text-xs text-slate-500">Cypher query used to reconstruct this chain in Neo4j.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {usingPublicExample
+              ? 'This chain has no matching data in the graph yet, so it was built live from the public GitHub API instead.'
+              : 'Cypher query used to reconstruct this chain in Neo4j — paste it into Neo4j Browser to see it yourself.'}
+          </p>
           <pre className="mt-3 overflow-x-auto rounded-lg border border-white/10 bg-slate-950/80 p-3 text-xs leading-relaxed text-blue-200 whitespace-pre-wrap">{auditQuery}</pre>
         </Panel>
       </div>

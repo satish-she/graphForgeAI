@@ -480,16 +480,21 @@ class GraphWriter:
                     )
 
     def _write_pull_request(self, d: dict) -> None:
+        repo_id = d.get("repository_id")
         with self.driver.session() as s:
             s.run(
                 """
                 MERGE (pr:PullRequest {id: $id})
                 SET pr.title = $title, pr.state = $state, pr.merged_at = $merged_at
+                WITH pr
+                MATCH (r:Repository {id: $repo_id})
+                MERGE (pr)-[:IN_REPOSITORY]->(r)
                 """,
                 id=d.get("id"),
                 title=d.get("title"),
                 state=d.get("state"),
                 merged_at=d.get("merged_at"),
+                repo_id=repo_id,
             )
 
     def _write_pr_review(self, d: dict) -> None:
